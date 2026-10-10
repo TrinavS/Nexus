@@ -85,16 +85,16 @@ def _order_dict(o, items):
 
 def _items_of(db, order_id):
     return [{"sku": r["sku"], "name": r["name"], "qty": r["qty"], "price": r["price"]} for r in db.execute(
-        "SELECT oi.sku, oi.qty, oi.price, COALESCE(NULLIF(oi.name, ''), p.name, oi.sku) AS name FROM order_items oi LEFT JOIN products p ON p.sku = oi.sku WHERE oi.order_id = ? ORDER BY oi.id", (order_id,))]
+        "SELECT oi.sku, oi.qty, oi.price, COALESCE(NULLIF(oi.name, ''), p.name, oi.sku) AS name FROM order_items oi LEFT JOIN store_products p ON p.sku = oi.sku WHERE oi.order_id = ? ORDER BY oi.id", (order_id,))]
 
 
 def read(db):
     """The whole document in the shape the Orders page uses."""
     items = {}
-    for r in db.execute("SELECT oi.order_id, oi.sku, oi.qty, oi.price, COALESCE(NULLIF(oi.name, ''), p.name, oi.sku) AS name FROM order_items oi LEFT JOIN products p ON p.sku = oi.sku ORDER BY oi.id"):
+    for r in db.execute("SELECT oi.order_id, oi.sku, oi.qty, oi.price, COALESCE(NULLIF(oi.name, ''), p.name, oi.sku) AS name FROM order_items oi LEFT JOIN store_products p ON p.sku = oi.sku ORDER BY oi.id"):
         items.setdefault(r["order_id"], []).append({"sku": r["sku"], "name": r["name"], "qty": r["qty"], "price": r["price"]})
     orders = [_order_dict(o, items.get(o["id"], [])) for o in db.execute("SELECT * FROM orders ORDER BY created_at DESC, id DESC")]
-    products = [{"sku": p["sku"], "name": p["name"], "category": p["category"], "price": p["price"], "stock": p["stock"]} for p in db.execute("SELECT * FROM products ORDER BY sku")]
+    products = [{"sku": p["sku"], "name": p["name"], "category": p["category"], "price": p["price"], "stock": p["stock"]} for p in db.execute("SELECT * FROM store_products ORDER BY sku")]
     notes = [{"order": n["order_number"], "customer": n["customer"], "type": n["type"], "channel": n["channel"], "time": n["label"], "status": n["status"]}
              for n in db.execute("SELECT * FROM order_notifications ORDER BY id DESC LIMIT ?", (MAX_NOTIFICATIONS,))]
     return {"orders": orders, "products": products, "notifications": notes, "lastSync": _meta(db, "orders_last_sync"), "version": version(db),
@@ -292,7 +292,7 @@ def sync(db, payload, user):
                 _write_order(db, clean_order({**merged, "id": key}), row, user)
                 applied += 1
 
-    skus = {r["sku"]: r for r in db.execute("SELECT * FROM products")}
+    skus = {r["sku"]: r for r in db.execute("SELECT * FROM store_products")}
     for ch in product_changes:
         if not isinstance(ch, dict):
             raise OrdersError("A change is not valid.")
@@ -304,7 +304,7 @@ def sync(db, payload, user):
         theirs = {"sku": key, "name": row["name"], "category": row["category"], "price": row["price"], "stock": row["stock"]} if row else None
         if mine is None:
             if theirs and canon({f: theirs[f] for f in PRODUCT_FIELDS}) == canon({f: (base or {}).get(f) for f in PRODUCT_FIELDS}):
-                db.execute("DELETE FROM products WHERE sku = ?", (key,))
+                db.execute("DELETE FROM store_products WHERE sku = ?", (key,))
                 applied += 1
             elif theirs:
                 conflicts.append({"kind": "product", "id": key, "fields": ["deleted"], "note": f"{key} was changed by someone else, so it was not deleted."})
@@ -312,7 +312,7 @@ def sync(db, payload, user):
         mine = clean_product(mine)
         if base is None or theirs is None:
             if theirs is None and base is None:
-                db.execute("INSERT INTO products (sku, name, category, price, stock) VALUES (?,?,?,?,?)", (key, mine["name"], mine["category"], mine["price"], mine["stock"]))
+                db.execute("INSERT INTO store_products (sku, name, category, price, stock) VALUES (?,?,?,?,?)", (key, mine["name"], mine["category"], mine["price"], mine["stock"]))
                 applied += 1
             elif theirs is None:
                 conflicts.append({"kind": "product", "id": key, "fields": ["removed"], "note": f"{key} was removed by someone else."})
@@ -321,7 +321,7 @@ def sync(db, payload, user):
         if clashes:
             conflicts.append({"kind": "product", "id": key, "fields": clashes, "note": f"{key}: someone else changed {', '.join(clashes)} too, so their value was kept."})
         if canon({f: merged[f] for f in PRODUCT_FIELDS}) != canon({f: theirs[f] for f in PRODUCT_FIELDS}):
-            db.execute("UPDATE products SET name=?, category=?, price=?, stock=? WHERE sku=?", (merged["name"], merged["category"], merged["price"], merged["stock"], key))
+            db.execute("UPDATE store_products SET name=?, category=?, price=?, stock=? WHERE sku=?", (merged["name"], merged["category"], merged["price"], merged["stock"], key))
             applied += 1
 
     known = {(n["order_number"], n["type"], n["label"]) for n in db.execute("SELECT order_number, type, label FROM order_notifications")}

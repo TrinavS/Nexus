@@ -386,7 +386,7 @@ def sales_forecast(db, days=90):
 
 def demand_forecast(db, months=3, history=12):
     """Forecast unit demand per product from order history (moving average + damped trend)."""
-    products = db.execute("SELECT * FROM products ORDER BY sku").fetchall()
+    products = db.execute("SELECT * FROM store_products ORDER BY sku").fetchall()
     mkeys = _month_keys(history)
     units = {p["sku"]: {k: 0 for k in mkeys} for p in products}
     for row in db.execute("SELECT oi.sku AS sku, oi.qty AS qty, o.created_at AS created_at "

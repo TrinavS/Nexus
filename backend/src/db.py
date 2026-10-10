@@ -612,6 +612,57 @@ CREATE TABLE IF NOT EXISTS inventory_reservations (
 CREATE INDEX IF NOT EXISTS idx_reservations_product ON inventory_reservations(product_id, status);
 CREATE INDEX IF NOT EXISTS idx_reservations_order ON inventory_reservations(order_id, order_type);
 
+-- Store catalogue + recorded sales (the Orders page and the predictive demand forecast).
+-- Kept apart from the inventory `products` catalogue above, which tracks cost, reorder points and stock levels.
+CREATE TABLE IF NOT EXISTS store_products (
+    id       INTEGER PRIMARY KEY,
+    sku      TEXT NOT NULL UNIQUE,
+    name     TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT '',
+    price    REAL NOT NULL DEFAULT 0,
+    stock    INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS orders (               -- recorded sales used by the predictive analytics demand forecast
+    id          INTEGER PRIMARY KEY,
+    number      TEXT NOT NULL UNIQUE,
+    customer    TEXT NOT NULL,
+    email       TEXT NOT NULL DEFAULT '',
+    source      TEXT NOT NULL DEFAULT 'Online store',
+    status      TEXT NOT NULL DEFAULT 'New',
+    payment     TEXT NOT NULL DEFAULT 'Pending',  -- Paid | Pending | Refunded
+    campaign_id INTEGER,
+    created_at  TEXT NOT NULL,
+    assignee    TEXT NOT NULL DEFAULT '',          -- who is fulfilling it
+    billing_synced INTEGER NOT NULL DEFAULT 0,
+    shipment_json TEXT,                            -- {carrier, tracking, stage, updated} once a label exists
+    campaign_name TEXT NOT NULL DEFAULT '',
+    is_sample   INTEGER NOT NULL DEFAULT 0,        -- the example orders the Orders page shows until you remove them
+    contact_id  INTEGER REFERENCES contacts(id) ON DELETE SET NULL   -- the CRM contact who bought
+);
+CREATE INDEX IF NOT EXISTS idx_orders_created ON orders(created_at);
+
+CREATE TABLE IF NOT EXISTS order_items (
+    id       INTEGER PRIMARY KEY,
+    order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    sku      TEXT NOT NULL,
+    qty      INTEGER NOT NULL DEFAULT 1,
+    price    REAL NOT NULL DEFAULT 0,
+    name     TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_order_items_sku ON order_items(sku);
+
+CREATE TABLE IF NOT EXISTS order_notifications (     -- updates sent to customers about their orders
+    id       INTEGER PRIMARY KEY,
+    order_number TEXT NOT NULL,
+    customer TEXT NOT NULL,
+    type     TEXT NOT NULL,
+    channel  TEXT NOT NULL DEFAULT 'Email',
+    label    TEXT NOT NULL DEFAULT '',             -- the time as the page showed it
+    status   TEXT NOT NULL DEFAULT 'Delivered',
+    created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS nba_recommendations (       -- next-best-action suggestions. Nothing here runs until a person approves it.
     id          INTEGER PRIMARY KEY,
     contact_id  INTEGER NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,

@@ -401,8 +401,8 @@ _DEMO_SOURCES = ["Online store", "Online store", "Online store", "Wholesale", "R
 
 def backfill_order_data(db, demo=False):
     """Seed the product catalog on first run; add demo order history only when demo data is enabled."""
-    if not db.execute("SELECT COUNT(*) FROM products").fetchone()[0]:
-        db.executemany("INSERT INTO products (sku, name, category, price, stock) VALUES (?,?,?,?,?)", PRODUCTS)
+    if not db.execute("SELECT COUNT(*) FROM store_products").fetchone()[0]:
+        db.executemany("INSERT INTO store_products (sku, name, category, price, stock) VALUES (?,?,?,?,?)", PRODUCTS)
     if not demo or db.execute("SELECT COUNT(*) FROM orders").fetchone()[0]:
         return
 

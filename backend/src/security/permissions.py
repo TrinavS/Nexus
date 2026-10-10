@@ -19,7 +19,7 @@ MODULE_OF = {
     "query_crm": "CRM", "search_leads": "CRM", "create_contact": "CRM", "draft_emails": "CRM", "send_emails": "CRM", "send_discount_offer": "CRM",
     "query_billing": "Billing", "get_invoice": "Billing", "issue_refund": "Billing", "create_invoice": "Billing", "summarize_approvals": "Approvals",
     "query_marketing": "Marketing", "create_campaign_draft": "Marketing",
-    "query_webinars": "Webinars", "create_webinar_draft", "check_stock", "reserve_inventory": "Webinars",
+    "query_webinars": "Webinars", "create_webinar_draft": "Webinars", "check_stock": "Inventory", "reserve_inventory": "Inventory",
     "query_inbox": "Inbox", "create_event": "Calendar", "search_vendors": "Procurement",
     "create_team_task": "Team tasks",
 }
