@@ -343,6 +343,55 @@ CREATE TABLE IF NOT EXISTS notifications (
     read_at      TEXT
 );
 
+CREATE TABLE IF NOT EXISTS team_members (
+    id         INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    email      TEXT NOT NULL DEFAULT '',
+    role       TEXT NOT NULL DEFAULT 'Team member',
+    active     INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS team_tasks (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    title       TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    status      TEXT NOT NULL DEFAULT 'todo',
+    priority    TEXT NOT NULL DEFAULT 'medium',
+    due_at      TEXT,
+    assignee_id INTEGER REFERENCES team_members(id) ON DELETE SET NULL,
+    created_by  TEXT NOT NULL,
+    source      TEXT NOT NULL DEFAULT 'Manual',
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL,
+    completed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_team_tasks_status ON team_tasks(status, due_at);
+CREATE INDEX IF NOT EXISTS idx_team_tasks_assignee ON team_tasks(assignee_id, status);
+
+CREATE TABLE IF NOT EXISTS team_task_comments (
+    id         INTEGER PRIMARY KEY,
+    task_id    INTEGER NOT NULL REFERENCES team_tasks(id) ON DELETE CASCADE,
+    author     TEXT NOT NULL,
+    member_id  INTEGER REFERENCES team_members(id) ON DELETE SET NULL,
+    body       TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_team_task_comments ON team_task_comments(task_id, id);
+
+CREATE TABLE IF NOT EXISTS team_task_approvals (
+    id           INTEGER PRIMARY KEY,
+    task_id      INTEGER NOT NULL REFERENCES team_tasks(id) ON DELETE CASCADE,
+    status       TEXT NOT NULL DEFAULT 'pending',
+    requested_by TEXT NOT NULL,
+    note         TEXT NOT NULL DEFAULT '',
+    requested_at TEXT NOT NULL,
+    decided_by   TEXT,
+    decided_at   TEXT,
+    decision_note TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_team_task_approvals ON team_task_approvals(status, requested_at);
+
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -456,6 +505,18 @@ def init_db(app):
         migrate(db)
         db.executescript(SCHEMA)
         seed_if_empty(db, app.config["SEED_DEMO_DATA"])
+        now = __import__("datetime").datetime.now().isoformat(timespec="seconds")
+        current_user = app.config.get("CURRENT_USER", "Workspace admin")
+        team_defaults = [
+            (current_user, "", "Workspace admin"),
+            ("Maya Patel", "maya@nexus.local", "Operations"),
+            ("James Wilson", "james@nexus.local", "Sales"),
+            ("Ava Thompson", "ava@nexus.local", "Fulfilment"),
+        ]
+        db.executemany(
+            "INSERT OR IGNORE INTO team_members (name, email, role, created_at) VALUES (?,?,?,?)",
+            [(name, email, role, now) for name, email, role in team_defaults],
+        )
         backfill_knowledge(db)
         backfill_crm(db)
         ensure_subscription(db)

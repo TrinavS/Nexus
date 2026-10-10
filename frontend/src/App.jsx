@@ -21,6 +21,7 @@ import Settings from './pages/Settings'
 import Login from './pages/Login'
 import Orders from './pages/Orders'
 import BusinessIntelligence from './pages/BusinessIntelligence'
+import Team from './pages/Team'
 
 export default function App() {
   return (
@@ -33,6 +34,7 @@ export default function App() {
         <Route path="/agents" element={<Agents />} />
         <Route path="/workflows" element={<Workflows />} />
         <Route path="/tasks" element={<Tasks />} />
+        <Route path="/team" element={<Team />} />
         <Route path="/approvals" element={<Approvals />} />
         <Route path="/inbox" element={<Inbox />} />
         <Route path="/orders" element={<Orders />} />

@@ -13,6 +13,7 @@ _ARG_TYPES = {
     "query": "string", "days": "number", "invoice_id": "string", "amount": "number", "customer": "string",
     "discount_pct": "number", "title": "string", "when": "string", "message": "string",
     "stage": "string", "name": "string", "company": "string", "email": "string", "phone": "string", "status": "string",
+    "description": "string", "priority": "string", "due_at": "string", "assignee": "string",
 }
 
 PLAN_SCHEMA = {
@@ -264,6 +265,12 @@ def fallback_plan(text, history=""):
     plan = _module_plan(text, t, invoice_id, amount, customer)
     if plan:
         return plan
+    if re.search(r"\b(create|make|add|assign)\b.*\b(task|follow[- ]?up)\b", t):
+        quoted = re.search(r"[\"“]([^\"”]+)[\"”]", text)
+        priority = next((p for p in ("urgent", "high", "low") if re.search(rf"\b{p}\b", t)), "medium")
+        return {"title": "Create a team task", "agent": "Nexus Agent", "steps": [
+            step("Create team task", "Add an internal task for the human team", "create_team_task",
+                 title=(quoted.group(1) if quoted else text[:120]), priority=priority)]}
     if not invoice_id and (t.rstrip().endswith("?") or re.match(r"(what|how|when|why|who|which|does|do|is|are|can|should)\b", t)):
         return {"title": text[:60], "agent": "Nexus Agent",
                 "steps": [step("Look up the answer", "Search the Knowledge Base", "answer_question", query=text)]}

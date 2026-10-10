@@ -4,6 +4,7 @@ export const pages = [
   { id: 'agents', label: 'AI Agents', icon: 'bot', path: '/agents' },
   { id: 'workflows', label: 'Workflows', icon: 'workflow', path: '/workflows' },
   { id: 'tasks', label: 'Tasks', icon: 'tasks', path: '/tasks' },
+  { id: 'team', label: 'Team & task management', icon: 'users', group: 'MANAGE', path: '/team' },
   { id: 'approvals', label: 'Approvals', icon: 'check', path: '/approvals' },
   { id: 'inbox', label: 'Inbox', icon: 'chat', group: 'MANAGE', path: '/inbox' },
   { id: 'orders', label: 'Orders & fulfilment', icon: 'file', path: '/orders' },

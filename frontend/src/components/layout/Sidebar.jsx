@@ -11,7 +11,7 @@ export default function Sidebar() {
   const tasks = bill?.usage.tasks
   // Badge counts: refresh every 5s, and immediately after any `nexus:changed` event.
   const { data: stats } = useApi('/api/dashboard/stats', { until: () => false, intervalMs: 5000 })
-  const counts = { tasks: stats?.openTasks, approvals: stats?.pendingApprovals, inbox: stats?.unreadConversations }
+  const counts = { tasks: stats?.openTasks, team: stats?.pendingTeamApprovals, approvals: stats?.pendingApprovals, inbox: stats?.unreadConversations }
   const items = pages.map((p, i) => ({
     page: p,
     showGroup: Boolean(p.group) && p.group !== (pages[i - 1]?.group || ''),
