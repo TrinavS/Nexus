@@ -7,7 +7,7 @@ import { useStartTask } from '../hooks/useStartTask'
 import { api } from '../api'
 import { useToast } from '../context/toast'
 
-const SETTLED = ['Completed', 'Failed', 'Awaiting approval', 'Rejected']
+const SETTLED = ['Completed', 'Failed', 'Awaiting approval', 'Awaiting review', 'Rejected']
 
 export default function TaskDrawer({ task: ref, open, onClose }) {
   const navigate = useNavigate()

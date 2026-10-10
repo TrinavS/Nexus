@@ -5,7 +5,7 @@ from ..timefmt import ago
 
 agents_bp = Blueprint("agents", __name__, url_prefix="/api/agents")
 
-RUNNING = "('In Progress', 'Awaiting approval')"
+RUNNING = "('In Progress', 'Awaiting approval', 'Awaiting review')"
 
 
 def active_agent_ids(db):

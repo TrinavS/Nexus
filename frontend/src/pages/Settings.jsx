@@ -11,6 +11,7 @@ const SECTIONS = [
   ['workspace', 'Workspace'],
   ['approvals', 'Approval rules'],
   ['agents', 'Agent access'],
+  ['controls', 'AI action controls'],
 ]
 
 const NUMBER_FIELDS = [
@@ -34,7 +35,7 @@ export default function Settings() {
   async function save() {
     setBusy(true)
     try {
-      const body = Object.fromEntries(Object.entries(edits).map(([k, v]) => [k, typeof v === 'string' && k !== 'workspace_name' ? Number(v) : v]))
+      const body = Object.fromEntries(Object.entries(edits).map(([k, v]) => [k, typeof v === 'string' && !['workspace_name', 'plan_review'].includes(k) ? Number(v) : v]))
       await api('/api/settings', { method: 'PUT', body: JSON.stringify(body) })
       setEdits({})
       window.dispatchEvent(new Event('nexus:changed'))
@@ -116,6 +117,46 @@ export default function Settings() {
                         <li key={line}>{line}</li>
                       ))}
                     </ul>
+                  </div>
+                </>
+              ) : null}
+
+              {section === 'controls' ? (
+                <>
+                  <h2>AI action controls</h2>
+                  <p>How much a person sees before an AI agent changes anything. Every plan is checked by the backend first, whatever you choose here.</p>
+                  <div className="config-field">
+                    <label>REVIEW PLANS BEFORE THEY RUN</label>
+                    {[
+                      ['writes', 'Plans that change records', 'Questions run straight away. A plan that creates, sends or issues something stops for you to check the actions, the records they touch and the expected result.'],
+                      ['always', 'Every plan except answers', 'As above, and also plans that only look things up or prepare drafts.'],
+                      ['off', 'Run immediately', 'Plans start by themselves. Safety checks, approvals and verification still apply.'],
+                    ].map(([id, label, help]) => (
+                      <label className="ctl-radio" key={id}>
+                        <input type="radio" name="plan_review" checked={values.plan_review === id} onChange={() => setEdits({ ...edits, plan_review: id })} />
+                        <span><b>{label}</b><small>{help}</small></span>
+                      </label>
+                    ))}
+                  </div>
+                  <div className="config-field">
+                    <label>PER-ACTION RULES</label>
+                    <div className="ctl-table" role="table" aria-label="Action rules">
+                      <div className="ctl-row head" role="row"><span>ACTION</span><span>ALWAYS NEEDS APPROVAL</span><span>BLOCKED FOR AI</span></div>
+                      {data.actionCatalog.map((a) => {
+                        const toggle = (key, other) => {
+                          const on = values[key].includes(a.tool)
+                          setEdits({ ...edits, [key]: on ? values[key].filter((t) => t !== a.tool) : [...values[key], a.tool], [other]: values[other].filter((t) => t !== a.tool) })
+                        }
+                        return (
+                          <div className="ctl-row" role="row" key={a.tool}>
+                            <span><b>{a.title}</b><small>{a.module} · {a.description}</small></span>
+                            <span><input type="checkbox" aria-label={`${a.title}: always needs approval`} checked={values.sensitive_tools.includes(a.tool)} onChange={() => toggle('sensitive_tools', 'blocked_tools')} /></span>
+                            <span><input type="checkbox" aria-label={`${a.title}: blocked for AI`} checked={values.blocked_tools.includes(a.tool)} onChange={() => toggle('blocked_tools', 'sensitive_tools')} /></span>
+                          </div>
+                        )
+                      })}
+                    </div>
+                    <div className="config-help">The refund, discount and invoice limits under Approval rules still apply on top. A blocked action never runs, even if someone edits a plan to include it.</div>
                   </div>
                 </>
               ) : null}

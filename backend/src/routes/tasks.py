@@ -4,8 +4,8 @@ import json
 
 from flask import Blueprint, Response, abort, current_app, request
 
-from .. import audit, billing, marketing, webinars
-from ..ai.agent import SAFE_RETRY_TOOLS, retry_task, start_task
+from .. import audit, billing, control, marketing, webinars
+from ..ai.agent import SAFE_RETRY_TOOLS, execute_plan, retry_task, start_task
 from ..db import get_db
 from ..ids import next_task_id
 from ..timefmt import clock_label, clock_seconds, day_label, now_iso
@@ -92,6 +92,7 @@ def get_task(task_id):
         "progress": {"done": row["done_steps"], "total": row["total_steps"],
                      "percent": round(row["done_steps"] * 100 / row["total_steps"]) if row["total_steps"] else 0},
         "retryAvailable": retry_available,
+        "plan": control.plan_view(db, row),
         "rollbackOptions": _rollback_options(db, row),
         "messages": [{"role": m["role"], "content": m["content"], "time": clock_label(m["created_at"])} for m in messages],
         "steps": [
@@ -212,3 +213,43 @@ def rollback(task_id):
     db.commit()
     audit.log(db, user, "Nexus", "Safe rollback completed", task["name"], "Success", "; ".join(removed), "undo", task_id, "action")
     return get_task(task_id)
+
+
+# --- the control plane: review, change, authorise or reject a plan; trace what happened ------------------------
+
+def _plan_call(fn, *args):
+    try:
+        return fn(*args)
+    except control.PlanError as e:
+        if e.detail is not None:
+            return {"error": str(e), "preflight": e.detail}, e.status
+        abort(e.status, str(e))
+
+
+@tasks_bp.patch("/<task_id>/plan")
+def edit_plan(task_id):
+    out = _plan_call(control.edit_plan, get_db(), task_id, request.get_json(silent=True) or {}, current_app.config["CURRENT_USER"])
+    return out if isinstance(out, tuple) else get_task(task_id)
+
+
+@tasks_bp.post("/<task_id>/execute")
+def execute(task_id):
+    body = request.get_json(silent=True) or {}
+    out = _plan_call(control.authorise, get_db(), task_id, str(body.get("planHash") or ""), current_app.config["CURRENT_USER"])
+    if isinstance(out, tuple):
+        return out
+    execute_plan(current_app._get_current_object(), task_id)
+    return get_task(task_id), 202
+
+
+@tasks_bp.post("/<task_id>/reject-plan")
+def reject_plan(task_id):
+    note = str((request.get_json(silent=True) or {}).get("note") or "").strip()[:300]
+    out = _plan_call(control.reject_plan, get_db(), task_id, current_app.config["CURRENT_USER"], note)
+    return out if isinstance(out, tuple) else get_task(task_id)
+
+
+@tasks_bp.get("/<task_id>/trace")
+def get_trace(task_id):
+    out = _plan_call(control.trace, get_db(), task_id)
+    return out

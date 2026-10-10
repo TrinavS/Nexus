@@ -197,6 +197,10 @@ def create_invoice(args, ctx, db):
 
 @tool("send_discount_offer", "mail", "Prepare and send a discounted renewal/sales offer to ONE account in a single step. args: customer, discount_pct. SENSITIVE above 15%")
 def send_discount_offer(args, ctx, db):
+    contact = crm.find_by_company(db, str(args.get("customer") or ""))
+    if contact is not None:     # the offer shows up on their CRM timeline like any other email
+        crm.log_activity(db, contact["id"], "email", f"Discount offer ({args.get('discount_pct', 0):g}% off) sent (demo mode)", ctx.get("task_id"))
+        crm.touch_contacted(db, contact["id"])
     return f"Offer at {args.get('discount_pct', 0):g}% off sent to {args.get('customer') or 'the account'} (demo mode)"
 
 

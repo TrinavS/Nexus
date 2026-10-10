@@ -26,7 +26,9 @@ CREATE TABLE IF NOT EXISTS tasks (
     plan_json   TEXT,                            -- validated plan (agent, steps, args)
     ctx_json    TEXT,                            -- data passed between steps; lets a task resume after approval
     output      TEXT NOT NULL DEFAULT '',
-    workflow_id TEXT                             -- set when the task is a run of a workflow
+    workflow_id TEXT,                            -- set when the task is a run of a workflow
+    plan_version INTEGER NOT NULL DEFAULT 1,     -- which version of the plan is current (editing a plan makes a new version)
+    plan_hash   TEXT                             -- fingerprint of the current plan; approvals are bound to it
 );
 
 CREATE TABLE IF NOT EXISTS task_messages (
@@ -68,7 +70,10 @@ CREATE TABLE IF NOT EXISTS approvals (
     decided_by   TEXT,
     decision_note TEXT NOT NULL DEFAULT '',
     campaign_id  INTEGER,                             -- set when the thing awaiting approval is a marketing campaign
-    run_id       INTEGER                              -- set when it is a step of an automation run
+    run_id       INTEGER,                             -- set when it is a step of an automation run
+    plan_hash    TEXT,                                -- the exact plan version this approval was requested for
+    plan_version INTEGER,
+    step_index   INTEGER                              -- which step of the plan it covers
 );
 
 CREATE TABLE IF NOT EXISTS audit_log (
@@ -416,6 +421,39 @@ CREATE TABLE IF NOT EXISTS team_task_approvals (
 );
 CREATE INDEX IF NOT EXISTS idx_team_task_approvals ON team_task_approvals(status, requested_at);
 
+CREATE TABLE IF NOT EXISTS action_plans (              -- every version of every plan an agent proposed (the history is never edited)
+    id         INTEGER PRIMARY KEY,
+    task_id    TEXT NOT NULL,
+    version    INTEGER NOT NULL,
+    hash       TEXT NOT NULL,
+    plan_json  TEXT NOT NULL,
+    reason     TEXT NOT NULL DEFAULT '',              -- planned | edited
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (task_id, version)
+);
+
+CREATE TABLE IF NOT EXISTS action_executions (         -- what actually happened, step by step, tied to the plan version and approval it ran under
+    id          INTEGER PRIMARY KEY,
+    task_id     TEXT NOT NULL,
+    plan_version INTEGER NOT NULL,
+    plan_hash   TEXT NOT NULL,
+    step_index  INTEGER NOT NULL,
+    tool        TEXT NOT NULL,
+    title       TEXT NOT NULL,
+    args_json   TEXT NOT NULL,
+    status      TEXT NOT NULL,                        -- completed | failed | blocked
+    verification TEXT NOT NULL,                       -- verified | unverified | failed | not_applicable
+    verification_detail TEXT NOT NULL DEFAULT '',
+    result      TEXT NOT NULL DEFAULT '',
+    approval_id TEXT,
+    executed_by TEXT NOT NULL,
+    started_at  TEXT NOT NULL,
+    finished_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_exec_task ON action_executions(task_id, id);
+CREATE INDEX IF NOT EXISTS idx_exec_tool ON action_executions(tool, finished_at);
+
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -533,6 +571,11 @@ MIGRATIONS = [
     ("contacts", "marketing_opt_out", "INTEGER NOT NULL DEFAULT 0"),
     ("approvals", "campaign_id", "INTEGER"),
     ("approvals", "run_id", "INTEGER"),
+    ("approvals", "plan_hash", "TEXT"),
+    ("approvals", "plan_version", "INTEGER"),
+    ("approvals", "step_index", "INTEGER"),
+    ("tasks", "plan_version", "INTEGER NOT NULL DEFAULT 1"),
+    ("tasks", "plan_hash", "TEXT"),
     ("orders", "assignee", "TEXT NOT NULL DEFAULT ''"),
     ("orders", "billing_synced", "INTEGER NOT NULL DEFAULT 0"),
     ("orders", "shipment_json", "TEXT"),

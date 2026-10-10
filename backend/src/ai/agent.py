@@ -8,7 +8,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-from .. import audit, connectors, settings
+from .. import audit, connectors, control, settings
 from ..db import connect
 from ..security.permissions import AGENT_TOOLS, CHAT_TOOLS, GATE_TOOLS, READ_TOOLS, check
 from ..timefmt import now_iso
@@ -27,6 +27,11 @@ def start_task(app, task_id):
     _spawn(app, task_id, "plan")
 
 
+def execute_plan(app, task_id):
+    """A person reviewed the plan and said go: run it from the first step."""
+    _spawn(app, task_id, "exec")
+
+
 def resume_task(app, task_id, approved, decided_by="a manager"):
     """Continue after a human decision on the pending approval step."""
     _spawn(app, task_id, "resume", approved=approved, decided_by=decided_by)
@@ -42,6 +47,10 @@ def _run(app, task_id, mode, approved=True, decided_by="", start=0):
         if mode == "plan":
             if _task(db, task_id)["plan_json"] is None:
                 _plan(db, app, task_id)
+            if _task(db, task_id)["status"] == "Awaiting review":
+                return                      # a person looks at the plan first and starts it from the Command Center
+            _execute(db, app, task_id, 0)
+        elif mode == "exec":
             _execute(db, app, task_id, 0)
         elif mode == "retry":
             _execute(db, app, task_id, start)
@@ -96,7 +105,8 @@ def _fail(db, task_id, message, failure=None):
             failure = (live["name"], live["attempt"])
     db.execute("UPDATE task_steps SET state = 'failed', at = ?, finished_at = ? WHERE task_id = ? AND state = 'live'", (now, now, task_id))
     _status(db, task_id, "Failed")
-    _say(db, task_id, f"**I couldn’t finish this task.**\n{message}")
+    done = control.report_text(control.executions(db, task_id, task["plan_hash"])) if task["plan_hash"] else ""
+    _say(db, task_id, f"**I couldn’t finish this task.**\n{message}" + (f"\n\nWhat happened before it stopped:\n{done}" if done else ""))
     if failure:
         _audit(db, task_id, agent, agent, "Task step failed", failure[0], "Failed",
                f"Attempt {failure[1]} · initiated by {task['created_by']} · {message}", "file", "action")
@@ -116,6 +126,17 @@ def _plan(db, app, task_id):
     task = _task(db, task_id)
     plan, source = make_plan(task["request"], _history(db, task))
     install_plan(db, task_id, plan, source)
+    if not plan.get("workflow_id"):
+        version, h = control.save_version(db, task_id, plan, task["created_by"], "planned")
+        _audit(db, task_id, "Control plane", plan["agent"], "Plan recorded", plan["title"], "Success", f"plan v{version} #{h[:8]} · {len(plan['steps'])} step(s) · {sum(1 for x in plan['steps'] if control.kind_of(x['tool']) == 'write')} change(s) proposed", "file", "system")
+        if control.needs_review(db, _task(db, task_id), plan):
+            pre = control.preflight(db, plan, task_id)
+            _status(db, task_id, "Awaiting review")
+            blocked = f" {pre['blockedCount']} step{'s' if pre['blockedCount'] != 1 else ' is'} did not pass the safety checks, so it can't run until that is fixed or the step is removed." if pre["blockedCount"] else ""
+            approvals = f" {len(pre['approvalsNeeded'])} step{'s' if len(pre['approvalsNeeded']) != 1 else ''} will also need a manager's approval." if pre["approvalsNeeded"] else ""
+            _say(db, task_id, f"**Review the plan before anything runs.** Nothing has been changed yet.{blocked}{approvals}")
+            _audit(db, task_id, "Control plane", _agent_of(_task(db, task_id)), "Plan awaiting review", plan["title"], "Pending",
+                   f"plan v{version} #{h[:8]} · {pre['writes']} change{'s' if pre['writes'] != 1 else ''} proposed", "shield", "approval")
 
 
 def _history(db, task):
@@ -167,6 +188,12 @@ def _execute(db, app, task_id, start):
 
     # Workflow runs use the fixed workflow building blocks; everything else is limited to the agent's own tools.
     allowed = set(WF_TOOLS) if plan.get("workflow_id") else AGENT_TOOLS[agent]
+    governed = not plan.get("workflow_id")          # workflow runs follow a design someone already reviewed; everything else goes through the control plane
+    version, h = task["plan_version"], task["plan_hash"] or control.plan_hash(plan)
+    if governed and task["plan_hash"] and control.plan_hash(plan) != task["plan_hash"]:
+        _audit(db, task_id, "Control plane", agent, "Execution blocked", task["name"], "Blocked", f"The stored plan does not match plan v{version} #{task['plan_hash'][:8]}", "shield", "approval")
+        return _fail(db, task_id, "The plan changed after it was reviewed, so it was not run. Review the plan again.")
+    authorised = ctx.get("authorised_by") or task["created_by"]
 
     for i in range(start, len(steps)):
         s = steps[i]
@@ -192,8 +219,19 @@ def _execute(db, app, task_id, start):
             db.commit()
             return _fail(db, task_id, f"“{s['name']}” can't run. {reason}", (s["name"], row["attempt"]))
 
+        if governed:       # checked again now: duplicates, data and connectors may have changed since the preview
+            pre = control.check_step(db, plan, i, task_id)
+            if pre["blocked"]:
+                why = " ".join(c["message"] for c in pre["checks"] if c["status"] == "block")
+                row = db.execute("SELECT id, attempt FROM task_steps WHERE task_id = ? AND plan_index = ? ORDER BY id DESC LIMIT 1", (task_id, i)).fetchone()
+                now = now_iso()
+                db.execute("UPDATE task_steps SET state = 'failed', detail = ?, at = ?, finished_at = ?, retry_safe = 1 WHERE id = ?", (why, now, now, row["id"]))
+                control.record(db, task, plan, version, h, i, "blocked", "not_applicable", why, "", None, authorised, now)
+                _audit(db, task_id, "Control plane", agent, "Action blocked", s["name"], "Blocked", f"plan v{version} #{h[:8]} · {why}", "shield", "approval")
+                return _fail(db, task_id, f"“{s['name']}” was blocked by a safety check before it ran. {why}", (s["name"], row["attempt"]))
+
         if i not in ctx["approved"]:
-            decision = check(s["tool"], s["args"], ctx, settings.policy(db))
+            decision = control.approval_rule(db, s["tool"], s["args"], ctx) if governed else check(s["tool"], s["args"], ctx, settings.policy(db))
             if decision:
                 return _request_approval(db, task, i, s, decision, ctx)
 
@@ -209,15 +247,33 @@ def _execute(db, app, task_id, start):
         except Exception as e:
             message = getattr(e, "description", None) or str(e)   # an HTTPException's `str` includes "402 Payment Required:"
             finished = now_iso()
+            if governed:
+                control.record(db, task, plan, version, h, i, "failed", "not_applicable", message, "", None, authorised, started)
             db.execute("UPDATE task_steps SET state = 'failed', detail = ?, at = ?, finished_at = ?, retry_safe = ? WHERE id = ?",
                        (message, finished, finished, int(s["tool"] in SAFE_RETRY_TOOLS), row["id"]))
             _save_ctx(db, task_id, ctx)
             return _fail(db, task_id, f"“{s['name']}” failed: {message}", (s["name"], row["attempt"]))
 
         finished = now_iso()
-        db.execute("UPDATE task_steps SET state = 'done', detail = ?, at = ?, finished_at = ? WHERE id = ?", (result, finished, finished, row["id"]))
-        _audit(db, task_id, agent, agent, s["name"], task["name"], "Success",
-               f"Attempt {row['attempt']} · initiated by {task['created_by']} · {result}",
+        trace, outcome, note = "", "Success", ""
+        if governed:      # read the saved records back before claiming success
+            vstatus, vdetail = control.verify(db, s["tool"], s["args"], ctx, task_id)
+            apr = db.execute("SELECT id FROM approvals WHERE task_id = ? AND step_index = ? AND status = 'approved' ORDER BY requested_at DESC LIMIT 1", (task_id, i)).fetchone()
+            control.record(db, task, plan, version, h, i, "completed", vstatus, vdetail, result, apr["id"] if apr else None, authorised, started)
+            trace = f" · plan v{version} #{h[:8]}" + (f" · approved as {apr['id']}" if apr else "") + (f" · {vstatus.replace('_', ' ')}" if vstatus != "not_applicable" else "")
+            if vstatus == "failed":
+                db.execute("UPDATE task_steps SET state = 'failed', detail = ?, at = ?, finished_at = ?, retry_safe = 0 WHERE id = ?",
+                           (f"{result} The saved record does not match: {vdetail}", finished, finished, row["id"]))
+                _audit(db, task_id, agent, agent, s["name"], task["name"], "Failed", f"Attempt {row['attempt']} · ran, but verification failed: {vdetail}{trace}", _tool(s["tool"]).icon, audit.tool_category(s["tool"]))
+                _save_ctx(db, task_id, ctx)
+                return _fail(db, task_id, f"“{s['name']}” ran, but the saved record doesn't match what was planned: {vdetail}", (s["name"], row["attempt"]))
+            if vstatus == "unverified":
+                outcome, note = "Unverified", f" ⚠ Not verified: {vdetail}"
+            elif vstatus == "verified":
+                note = f" ✓ Verified: {vdetail}"
+        db.execute("UPDATE task_steps SET state = 'done', detail = ?, at = ?, finished_at = ? WHERE id = ?", (result + note, finished, finished, row["id"]))
+        _audit(db, task_id, agent, agent, s["name"], task["name"], outcome,
+               f"Attempt {row['attempt']} · initiated by {task['created_by']} · {result}{trace}",
                _tool(s["tool"]).icon, audit.tool_category(s["tool"]))
 
         # A condition step can skip the next N steps; the skip is remembered so a resumed run honours it.
@@ -243,9 +299,14 @@ def _request_approval(db, task, index, step, decision, ctx):
     number = (db.execute("SELECT MAX(CAST(SUBSTR(id, 5) AS INTEGER)) FROM approvals").fetchone()[0] or 1047) + 1
     person = task["created_by"]
     initials = "".join(w[0] for w in person.split()[:2]).upper()
+    plan = json.loads(task["plan_json"])
+    h = task["plan_hash"]            # None for workflow runs: they follow their workflow design, not a reviewed plan
+    outline = "\n".join(f"{n}. {x['name']}" + (f" ← this step" if n - 1 == index else "") for n, x in enumerate(plan["steps"], 1))
     db.execute(
-        "INSERT INTO approvals (id, task_id, person, initials, agent, description, amount, risk, context, requested_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-        (f"APR-{number}", tid, person, initials, agent, decision.description, decision.amount, decision.risk, decision.context, now_iso()),
+        "INSERT INTO approvals (id, task_id, person, initials, agent, description, amount, risk, context, requested_at, plan_hash, plan_version, step_index) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (f"APR-{number}", tid, person, initials, agent, decision.description, decision.amount, decision.risk,
+         (f"{decision.context}\n\nThis approval covers plan v{task['plan_version']} (#{h[:8]}):\n{outline}\nIf the plan changes, this approval no longer applies." if h else decision.context),
+         now_iso(), h, task["plan_version"] if h else None, index),
     )
     ctx["awaiting"] = index
     _save_ctx(db, tid, ctx)
@@ -260,6 +321,15 @@ def _resume(db, app, task_id, approved, decided_by):
     ctx = json.loads(task["ctx_json"] or "{}")
     index = ctx.pop("awaiting", None)
     if index is None:
+        return
+    appr = db.execute("SELECT * FROM approvals WHERE task_id = ? AND step_index = ? ORDER BY requested_at DESC, id DESC LIMIT 1", (task_id, index)).fetchone()
+    if approved and appr and appr["plan_hash"] and task["plan_json"] and appr["plan_hash"] != control.plan_hash(json.loads(task["plan_json"])):
+        # the plan was changed after this approval was given: it does not cover what would now run
+        db.execute("UPDATE task_steps SET state = 'failed', detail = 'Approval no longer applies: the plan changed', at = ? WHERE task_id = ? AND plan_index IS NULL AND state = 'live'", (now_iso(), task_id))
+        _save_ctx(db, task_id, ctx)
+        _status(db, task_id, "Awaiting review")
+        _say(db, task_id, "**Not run.** The plan changed after it was approved, so that approval no longer applies. Review the plan and approve it again.")
+        _audit(db, task_id, "Control plane", agent, "Execution blocked", task["name"], "Blocked", f"approval {appr['id']} was for plan v{appr['plan_version']} #{appr['plan_hash'][:8]}, which is no longer the current plan", "shield", "approval")
         return
     verdict = "Approved" if approved else "Rejected"
     ctx["decided_by"] = decided_by
@@ -290,8 +360,16 @@ def _finish(db, task_id, agent, plan):
         output = "\n".join(r["detail"] for r in done if r["detail"])
         reply = output
     else:
-        output = "\n".join(f"• {r['name']}: {r['detail']}" if r["detail"] else f"• {r['name']}" for r in done)
-        reply = "**Done.**\n" + output
+        rows = control.executions(db, task_id, db.execute("SELECT plan_hash FROM tasks WHERE id = ?", (task_id,)).fetchone()[0])
+        grouped = control.report_text(rows)
+        others = [r for r in done if r["name"] not in {x["title"] for x in rows if control.kind_of(x["tool"]) == "write"}]
+        extra = "\n".join(f"• {r['name']}: {r['detail']}" if r["detail"] else f"• {r['name']}" for r in others)
+        if grouped:
+            output = grouped + (("\n\n**Also done**\n" + extra) if extra else "")
+            reply = ("**Done.**\n" if "Done, but could not be verified" not in grouped else "**Done, with something to check.**\n") + output
+        else:
+            output = "\n".join(f"• {r['name']}: {r['detail']}" if r["detail"] else f"• {r['name']}" for r in done)
+            reply = "**Done.**\n" + output
     db.execute("UPDATE tasks SET output = ? WHERE id = ?", (output, task_id))
     db.execute("UPDATE agents SET tasks_count = tasks_count + 1, last_active = ? WHERE name = ?", (now_iso(), agent))
     _status(db, task_id, "Completed")

@@ -52,7 +52,8 @@ class Settings(Base):
     def test_defaults_and_what_agents_may_do(self):
         s = self.get("/api/settings")
         self.assertEqual(s["values"], {"workspace_name": "Nexus workspace", "refund_review_threshold": 1000, "refund_high_risk_threshold": 5000,
-                                       "discount_limit_pct": 15, "invoice_review_threshold": 5000, "minutes_saved_per_task": 10})
+                                       "discount_limit_pct": 15, "invoice_review_threshold": 5000, "minutes_saved_per_task": 10,
+                                       "plan_review": "off", "sensitive_tools": [], "blocked_tools": []})
         access = {a["agent"]: [t["name"] for t in a["tools"]] for a in s["agentAccess"]}
         self.assertIn("issue_refund", access["Finance Agent"])
         self.assertNotIn("issue_refund", access["Sales Agent"])

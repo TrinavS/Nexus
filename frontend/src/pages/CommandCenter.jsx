@@ -3,6 +3,8 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import Icon from '../icons/Icon'
 import Badge from '../components/ui/Badge'
 import { Capabilities, RecentActions } from '../components/AgentPanels'
+import PlanReview from '../components/control/PlanReview'
+import { PlanResults, TraceDrawer } from '../components/control/PlanResults'
 import PageHeading from '../components/ui/PageHeading'
 import { useApi } from '../hooks/useApi'
 import { useMe } from '../hooks/useMe'
@@ -12,7 +14,7 @@ import { useToast } from '../context/toast'
 import Rich from '../utils/rich'
 
 // The task is done changing by itself once it finishes or waits for a person.
-const SETTLED = ['Completed', 'Failed', 'Awaiting approval', 'Rejected']
+const SETTLED = ['Completed', 'Failed', 'Awaiting approval', 'Awaiting review', 'Rejected']
 const agentIcons = {
   'Sales Agent': 'users',
   'Finance Agent': 'dollar',
@@ -78,6 +80,7 @@ export default function CommandCenter() {
   const taskId = params.get('task')
   const { data: task, error } = useApi(taskId ? '/api/tasks/' + taskId : null, { until: (t) => SETTLED.includes(t.status) })
   const [followUp, setFollowUp] = useState('')
+  const [trace, setTrace] = useState(false)
   const [recoveryBusy, setRecoveryBusy] = useState(false)
 
   async function send() {
@@ -208,6 +211,7 @@ export default function CommandCenter() {
                   <Icon name="clock" size={10} /> &nbsp; Started {task.started}
                 </div>
               </div>
+              {task.plan && ['Awaiting review', 'Awaiting approval'].includes(task.status) ? <PlanReview key={task.plan.hash} task={task} /> : null}
               <div className="section-heading">
                 <div>
                   <h2>Execution timeline</h2>
@@ -218,6 +222,7 @@ export default function CommandCenter() {
                 </span>
               </div>
               {task.steps.length === 0 ? <div style={{ color: '#9097a5', fontSize: 10 }}>Planning…</div> : <Timeline steps={task.steps} awaiting={awaiting} />}
+              {task.plan ? <PlanResults plan={task.plan} onTrace={() => setTrace(true)} /> : null}
               {awaiting ? (
                 <div className="summary-box">
                   <strong>
@@ -233,10 +238,16 @@ export default function CommandCenter() {
                 <button className="link-btn" style={{ paddingLeft: 0 }} onClick={() => navigate('/activity?task=' + task.id)}>
                   View audit trail <Icon name="arrow" size={10} />
                 </button>
+                {task.plan ? (
+                  <button className="link-btn" onClick={() => setTrace(true)}>
+                    Trace <Icon name="arrow" size={10} />
+                  </button>
+                ) : null}
                 <button className="link-btn" onClick={() => navigate('/tasks?q=' + encodeURIComponent(task.id))}>
                   All tasks <Icon name="arrow" size={10} />
                 </button>
               </div>
+              {trace && task.plan ? <TraceDrawer taskId={task.id} onClose={() => setTrace(false)} /> : null}
               <RecentActions currentId={task.id} />
               {task.status === 'Failed' ? (
                 <div className="summary-box" style={{ background: '#fff5f4', borderColor: '#f6d5d1' }}>

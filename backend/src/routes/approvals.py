@@ -24,6 +24,11 @@ def serialize_approval(r):
         "decidedAt": day_label(r["decided_at"]) if r["decided_at"] else None,
         "decidedBy": r["decided_by"],
         "note": r["decision_note"],
+        "planVersion": r["plan_version"],
+        "planHash": r["plan_hash"],
+        "stepIndex": r["step_index"],
+        # false when the plan was changed after this was requested: it can't be approved any more
+        "planCurrent": (r["current_hash"] == r["plan_hash"]) if "current_hash" in r.keys() and r["plan_hash"] else True,
     }
 
 
@@ -33,9 +38,9 @@ def list_approvals():
     status = request.args.get("status")
     if status and status not in ("pending", "approved", "rejected"):
         abort(400, "status must be pending, approved or rejected")
-    sql, args = "SELECT * FROM approvals", []
+    sql, args = "SELECT a.*, t.plan_hash AS current_hash FROM approvals a LEFT JOIN tasks t ON t.id = a.task_id", []
     if status:
-        sql += " WHERE status = ?"
+        sql += " WHERE a.status = ?"
         args.append(status)
     order = "decided_at" if status in ("approved", "rejected") else "requested_at"
     rows = db.execute(f"{sql} ORDER BY {order} DESC", args).fetchall()
@@ -47,7 +52,8 @@ def list_approvals():
 def _decide(approval_id, approve):
     note = str((request.get_json(silent=True) or {}).get("note") or "").strip()[:300]
     try:
-        row = decide(get_db(), current_app._get_current_object(), approval_id, approve, current_app.config["CURRENT_USER"], note)
+        row = decide(get_db(), current_app._get_current_object(), approval_id, approve, current_app.config["CURRENT_USER"], note,
+                     str((request.get_json(silent=True) or {}).get("planHash") or "") or None)
     except ApprovalError as e:
         abort(e.status, str(e))
     return serialize_approval(row)

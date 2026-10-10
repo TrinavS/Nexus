@@ -99,6 +99,7 @@ function ApprovalCard({ approval: a, expanded, onToggleReview, onDecision }) {
         <div style={{ fontSize: 10, color: '#687181' }}>
           {verdict} by {a.decidedBy} · {a.decidedAt}
           {a.note ? ' · “' + a.note + '”' : ''} · {a.amount}
+          {a.planHash ? ` · plan v${a.planVersion} #${a.planHash.slice(0, 8)}` : ''}
         </div>
         <div style={{ display: 'flex', gap: 10, marginTop: 6 }}>{links}</div>
       </article>
@@ -137,7 +138,16 @@ function ApprovalCard({ approval: a, expanded, onToggleReview, onDecision }) {
           <div className="info-label">AGENT</div>
           <div className="info-value">{a.agent}</div>
         </div>
+        {a.planHash ? (
+          <div>
+            <div className="info-label">COVERS PLAN</div>
+            <div className="info-value" title={a.planHash}>v{a.planVersion} · #{a.planHash.slice(0, 8)}</div>
+          </div>
+        ) : null}
       </div>
+      {!a.planCurrent ? (
+        <div className="approval-stale" role="alert">The plan changed after this was requested, so it can’t be approved any more. Open the task to review the new version.</div>
+      ) : null}
       <div className="approval-actions">
         <span>
           <Icon name="shield" size={12} /> &nbsp;Action paused until a manager decides
@@ -150,7 +160,7 @@ function ApprovalCard({ approval: a, expanded, onToggleReview, onDecision }) {
           <button className="btn danger small" onClick={() => onDecision(a.id, 'reject')}>
             Reject
           </button>
-          <button className="btn success small" onClick={() => onDecision(a.id, 'approve')}>
+          <button className="btn success small" disabled={!a.planCurrent} onClick={() => onDecision(a.id, 'approve')}>
             Approve
           </button>
         </div>
@@ -185,7 +195,7 @@ export default function Approvals() {
     if (!decision) return
     setBusy(true)
     try {
-      await api(`/api/approvals/${decision.id}/${decision.decision}`, { method: 'POST', body: JSON.stringify({ note }) })
+      await api(`/api/approvals/${decision.id}/${decision.decision}`, { method: 'POST', body: JSON.stringify({ note, planHash: pending?.planHash || undefined }) })
       toast((decision.decision === 'approve' ? 'Approved' : 'Rejected') + ' · ' + decision.id)
     } catch (e) {
       toast(e.message)

@@ -139,7 +139,7 @@ def _drop_idle_reads(steps, text):
     return steps
 
 
-_FILLABLE = {"create_invoice", "create_contact", "issue_refund", "get_invoice"}
+_FILLABLE = {"create_invoice", "create_contact", "issue_refund", "get_invoice", "send_discount_offer"}
 
 
 def _fill_missing_args(steps, text):
@@ -255,6 +255,10 @@ def fallback_plan(text, history=""):
     m = re.search(r"(?:for|to)\s+([A-Z][\w&'.-]*(?:\s+[A-Z][\w&'.-]*)*)", text)
     if m:
         customer = m.group(1)
+    if not customer:      # "Send Juniper Labs a 22% discount", "Offer Acme a 10% renewal discount"
+        m = re.search(r"\b(?i:offer|send|give)\s+([A-Z][\w&'.-]*(?:\s+[A-Z][\w&'.-]*)*)\s+(?:an?\s+|the\s+)?\d", text)
+        if m:
+            customer = m.group(1)
 
     def step(name, detail, tool, **args):
         return {"name": name, "detail": detail, "tool": tool, "args": args}

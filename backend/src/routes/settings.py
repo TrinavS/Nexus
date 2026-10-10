@@ -1,9 +1,9 @@
 from flask import Blueprint, abort, current_app, request
 
-from .. import settings
+from .. import control, settings
 from ..ai.tools import TOOLS
 from ..db import get_db
-from ..security.permissions import AGENT_TOOLS, CHAT_TOOLS
+from ..security.permissions import AGENT_TOOLS, CHAT_TOOLS, MODULE_OF
 from ..workflows.tools import WF_TOOLS
 
 settings_bp = Blueprint("settings", __name__, url_prefix="/api/settings")
@@ -31,6 +31,8 @@ def get_settings():
         "limits": {k: {"min": lo, "max": hi, "integer": integer} for k, (_, lo, hi, integer) in settings.NUMERIC.items()},
         "defaults": settings.DEFAULTS,
         "agentAccess": agents,
+        "actionCatalog": [{"tool": t, "title": control.TITLES[t], "description": (TOOLS[t].doc.split(". ")[0].split(" args:")[0]).rstrip("."), "module": MODULE_OF.get(t, "General")}
+                          for t in settings.WRITE_TOOLS],
         "alwaysReviewed": ALWAYS_REVIEWED,
         "user": current_app.config["CURRENT_USER"],
     }
