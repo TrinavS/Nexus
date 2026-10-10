@@ -33,8 +33,12 @@ class Config:
     SEED_DEMO_DATA = os.getenv("SEED_DEMO_DATA", "0") == "1"
 
     # Enforce plan limits (the billing tests turn this on; other tests run without limits)
+    MARKETING_SIMULATE = os.getenv("MARKETING_SIMULATE", "1") == "1"   # the 'advance time' test control; off in production
     BILLING_SIMULATE = os.getenv("BILLING_SIMULATE", "1") == "1"   # the test-clock buttons; turn off in production
     BILLING_ENFORCE = os.getenv("BILLING_ENFORCE", "1") == "1"
+
+    # Opens/clicks/unsubscribes on marketing emails are simulated; turn off for predictable numbers
+    MARKETING_SIMULATE_ENGAGEMENT = os.getenv("MARKETING_SIMULATE_ENGAGEMENT", "1") == "1"
 
     # Task execution
     STEP_DELAY = float(os.getenv("STEP_DELAY", "0.8"))  # seconds between steps so progress is visible in the UI

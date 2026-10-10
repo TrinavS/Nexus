@@ -19,7 +19,7 @@ def serialize(r):
     return {
         "id": r["id"], "name": r["name"], "company": r["company"], "email": r["email"], "phone": r["phone"],
         "stage": r["stage"], "plan": r["plan"], "annualPrice": r["annual_price"], "owner": r["owner"],
-        "activeConversation": bool(r["active_conversation"]), "source": r["source"], "isSample": bool(r["is_sample"]),
+        "activeConversation": bool(r["active_conversation"]), "marketingOptOut": bool(r["marketing_opt_out"]), "source": r["source"], "isSample": bool(r["is_sample"]),
         "created": day_label(r["created_at"]),
         "lastContacted": ago(r["last_contacted_at"]) if r["last_contacted_at"] else "Never",
     }

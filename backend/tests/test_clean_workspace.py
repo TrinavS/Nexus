@@ -12,7 +12,7 @@ class CleanWorkspace(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.app = create_app({"DATABASE_PATH": os.path.join(self.dir.name, "t.db"), "OLLAMA_HOST": "http://127.0.0.1:9",
-                               "OLLAMA_TIMEOUT": 1, "STEP_DELAY": 0, "BILLING_ENFORCE": False, "OLLAMA_WARMUP": False, "SEED_DEMO_DATA": False})
+                               "OLLAMA_TIMEOUT": 1, "STEP_DELAY": 0, "BILLING_ENFORCE": False, "MARKETING_SIMULATE_ENGAGEMENT": False, "OLLAMA_WARMUP": False, "SEED_DEMO_DATA": False})
         self.c = self.app.test_client()
 
     def tearDown(self):

@@ -11,6 +11,8 @@ import Integrations from './pages/Integrations'
 import Knowledge from './pages/Knowledge'
 import Crm from './pages/Crm'
 import Billing from './pages/Billing'
+import Marketing from './pages/Marketing'
+import CampaignDetail from './pages/CampaignDetail'
 import Settings from './pages/Settings'
 import Login from './pages/Login'
 
@@ -26,6 +28,8 @@ export default function App() {
         <Route path="/tasks" element={<Tasks />} />
         <Route path="/approvals" element={<Approvals />} />
         <Route path="/crm" element={<Crm />} />
+        <Route path="/marketing" element={<Marketing />} />
+        <Route path="/marketing/:id" element={<CampaignDetail />} />
         <Route path="/knowledge" element={<Knowledge />} />
         <Route path="/activity" element={<Activity />} />
         <Route path="/integrations" element={<Integrations />} />

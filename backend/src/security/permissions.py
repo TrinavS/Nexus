@@ -14,7 +14,7 @@ INVOICE_REVIEW_THRESHOLD = 5000
 CHAT_TOOLS = {"respond", "answer_question"}
 
 AGENT_TOOLS = {
-    "Sales Agent": {"search_leads", "draft_emails", "send_emails", "send_discount_offer"} | CHAT_TOOLS,
+    "Sales Agent": {"search_leads", "draft_emails", "send_emails", "send_discount_offer", "create_campaign_draft"} | CHAT_TOOLS,
     "Finance Agent": {"get_invoice", "issue_refund", "create_invoice", "summarize_approvals"} | CHAT_TOOLS,
     "Procurement Agent": {"search_vendors"} | CHAT_TOOLS,
     "Scheduling Agent": {"create_event"} | CHAT_TOOLS,

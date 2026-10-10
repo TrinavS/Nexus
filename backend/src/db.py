@@ -62,7 +62,8 @@ CREATE TABLE IF NOT EXISTS approvals (
     requested_at TEXT NOT NULL,
     decided_at   TEXT,
     decided_by   TEXT,
-    decision_note TEXT NOT NULL DEFAULT ''
+    decision_note TEXT NOT NULL DEFAULT '',
+    campaign_id  INTEGER                              -- set when the thing awaiting approval is a marketing campaign
 );
 
 CREATE TABLE IF NOT EXISTS audit_log (
@@ -122,7 +123,8 @@ CREATE TABLE IF NOT EXISTS contacts (
     is_sample  INTEGER NOT NULL DEFAULT 0,              -- part of the removable sample data
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
-    last_contacted_at TEXT
+    last_contacted_at TEXT,
+    marketing_opt_out INTEGER NOT NULL DEFAULT 0        -- unsubscribed from marketing email: never sent a campaign
 );
 CREATE INDEX IF NOT EXISTS idx_contacts_company ON contacts(company COLLATE NOCASE);
 
@@ -136,6 +138,49 @@ CREATE TABLE IF NOT EXISTS crm_activities (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_crm_activities_contact ON crm_activities(contact_id);
+
+CREATE TABLE IF NOT EXISTS campaigns (
+    id           INTEGER PRIMARY KEY,
+    name         TEXT NOT NULL,
+    goal         TEXT NOT NULL DEFAULT '',
+    status       TEXT NOT NULL DEFAULT 'draft',   -- draft | pending_approval | running | paused | completed | cancelled
+    audience_json TEXT NOT NULL,
+    steps_json   TEXT NOT NULL,                   -- [{subject, body, delayDays}]
+    snapshot_json TEXT,                           -- contact ids chosen when the campaign was submitted for approval
+    approval_id  TEXT,
+    review_note  TEXT NOT NULL DEFAULT '',        -- why a manager sent it back
+    created_by   TEXT NOT NULL,
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL,
+    launched_at  TEXT,
+    completed_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS enrollments (
+    id           INTEGER PRIMARY KEY,
+    campaign_id  INTEGER NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+    contact_id   INTEGER NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+    status       TEXT NOT NULL DEFAULT 'active',  -- active | completed | stopped
+    next_step    INTEGER NOT NULL DEFAULT 0,
+    next_send_at TEXT,
+    stop_reason  TEXT NOT NULL DEFAULT '',
+    UNIQUE (campaign_id, contact_id)
+);
+
+CREATE TABLE IF NOT EXISTS marketing_messages (
+    id           INTEGER PRIMARY KEY,
+    campaign_id  INTEGER NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+    contact_id   INTEGER NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+    step         INTEGER NOT NULL,
+    subject      TEXT NOT NULL,
+    body         TEXT NOT NULL,
+    sent_at      TEXT NOT NULL,
+    opened_at    TEXT,                            -- opens, clicks and unsubscribes are simulated (see marketing.py)
+    clicked_at   TEXT,
+    unsubscribed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_mm_campaign ON marketing_messages(campaign_id);
+CREATE INDEX IF NOT EXISTS idx_enroll_due ON enrollments(status, next_send_at);
 
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
@@ -197,6 +242,8 @@ MIGRATIONS = [
     ("tasks", "workflow_id", "TEXT"),
     ("integrations", "used_by", "TEXT NOT NULL DEFAULT ''"),
     ("workflows", "webhook_token", "TEXT NOT NULL DEFAULT ''"),
+    ("contacts", "marketing_opt_out", "INTEGER NOT NULL DEFAULT 0"),
+    ("approvals", "campaign_id", "INTEGER"),
 ]
 
 

@@ -162,6 +162,7 @@ export default function Billing() {
                       <li>{p.limits.tasks.toLocaleString()} tasks per period</li>
                       <li>{p.limits.workflows == null ? 'Unlimited' : p.limits.workflows} workflows</li>
                       <li>{p.limits.contacts == null ? 'Unlimited' : p.limits.contacts.toLocaleString()} CRM contacts</li>
+                      <li>{p.limits.emails.toLocaleString()} marketing emails per period</li>
                       {p.features.slice(1).map((f) => (
                         <li key={f}>{f}</li>
                       ))}

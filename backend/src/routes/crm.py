@@ -2,7 +2,7 @@ import re
 
 from flask import Blueprint, abort, current_app, request
 
-from .. import audit, billing, crm
+from .. import audit, billing, crm, marketing
 from ..db import get_db
 from ..timefmt import ago, day_label, now_iso
 
@@ -56,6 +56,8 @@ def _clean(body, partial):
             out["annual_price"] = float(price)
     if "activeConversation" in body:
         out["active_conversation"] = 1 if body["activeConversation"] else 0
+    if "marketingOptOut" in body:
+        out["marketing_opt_out"] = 1 if body["marketingOptOut"] else 0
     return out
 
 
@@ -149,6 +151,13 @@ def update_contact(contact_id):
     cols = ", ".join(f"{k} = ?" for k in values)
     db.execute(f"UPDATE contacts SET {cols} WHERE id = ?", [*values.values(), contact_id])
     db.commit()
+    if "marketing_opt_out" in values and values["marketing_opt_out"] != row["marketing_opt_out"]:
+        if values["marketing_opt_out"]:
+            marketing.opt_out(db, contact_id, "set in the CRM")   # also stops any sequence in progress
+        else:
+            crm.log_activity(db, contact_id, "stage", "Resubscribed to marketing email (set in the CRM)", author=_user())
+        _record(db, "Marketing consent changed", f"{row['name']} · {row['company']}",
+                "Unsubscribed" if values["marketing_opt_out"] else "Resubscribed")
     if "stage" in values and values["stage"] != row["stage"]:
         crm.log_activity(db, contact_id, "stage", f"Stage: {row['stage']} → {values['stage']}", author=_user())
         _record(db, "Contact stage changed", f"{row['name']} · {row['company']}", f"{row['stage']} → {values['stage']}")

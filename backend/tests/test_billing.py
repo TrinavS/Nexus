@@ -276,7 +276,7 @@ class Limits(BillingBase):
             self.assertEqual(self.post("/api/workflows/", template="blank").status_code, 201)
 
     def test_limits_can_be_switched_off(self):
-        app = create_app({"DATABASE_PATH": os.path.join(self.dir.name, "off.db"), **CFG, "BILLING_ENFORCE": False})
+        app = create_app({"DATABASE_PATH": os.path.join(self.dir.name, "off.db"), **CFG, "BILLING_ENFORCE": False, "MARKETING_SIMULATE_ENGAGEMENT": False})
         c = app.test_client()
         with patch.dict(billing.PLANS["free"]["limits"], {"workflows": 1}):
             self.assertEqual(c.post("/api/workflows/", json={"template": "blank"}).status_code, 201)

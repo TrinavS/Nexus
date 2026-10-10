@@ -156,6 +156,9 @@ def fallback_plan(text):
         pct = _num(text, r"(\d+(?:\.\d+)?)\s*%")
         return {"title": "Discounted offer", "agent": "Sales Agent",
                 "steps": [step("Send discounted offer", "Prepare and send the offer", "send_discount_offer", customer=customer, **({"discount_pct": pct} if pct else {}))]}
+    if any(w in t for w in ("campaign", "newsletter", "drip", "nurture", "re-engage", "reengage", "promotion")):
+        return {"title": "Marketing campaign draft", "agent": "Sales Agent",
+                "steps": [step("Draft the campaign", "Write the emails for a manager to review", "create_campaign_draft", query=text[:300])]}
     if any(w in t for w in ("lead", "follow up", "follow-up", "email")):
         return {"title": "Follow up with leads", "agent": "Sales Agent", "steps": [
             step("Checking CRM", "Search recent leads in the demo CRM", "search_leads"),

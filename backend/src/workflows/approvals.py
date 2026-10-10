@@ -1,5 +1,5 @@
 """Human decisions on paused actions."""
-from .. import audit
+from .. import audit, marketing
 from ..ai.agent import resume_task
 from ..timefmt import now_iso
 
@@ -26,6 +26,8 @@ def decide(db, app, approval_id, approve, decided_by, note=""):
         raise ApprovalError(f"This request was already {approval['status']}.", 409)
 
     task = db.execute("SELECT name FROM tasks WHERE id = ?", (approval["task_id"],)).fetchone() if approval["task_id"] else None
+    if approval["campaign_id"]:
+        task = db.execute("SELECT name FROM campaigns WHERE id = ?", (approval["campaign_id"],)).fetchone()
     verdict = "Approved" if approve else "Rejected"
     detail = f"{verdict} by {decided_by}"
     if decided_by == approval["person"]:
@@ -37,4 +39,6 @@ def decide(db, app, approval_id, approve, decided_by, note=""):
 
     if approval["task_id"]:
         resume_task(app, approval["task_id"], approve, decided_by)
+    if approval["campaign_id"]:
+        marketing.on_decision(db, approval["campaign_id"], approve, decided_by, note)
     return db.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone()

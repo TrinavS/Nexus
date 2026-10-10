@@ -16,19 +16,19 @@ PLANS = {
     "free": {
         "name": "Free", "tagline": "Try Nexus with a small workload",
         "price": {"month": 0, "year": 0},
-        "limits": {"tasks": 50, "workflows": 2, "contacts": 50},
+        "limits": {"tasks": 50, "workflows": 2, "contacts": 50, "emails": 100},
         "features": ["All agents and connectors", "Human approvals and audit log", "Community support"],
     },
     "pro": {
         "name": "Pro", "tagline": "For teams automating daily work",
         "price": {"month": 4900, "year": 49000},          # cents; the yearly price is two months free
-        "limits": {"tasks": 1000, "workflows": 10, "contacts": 1000},
-        "features": ["Everything in Free", "Webhook triggers", "CSV audit export", "Email support"],
+        "limits": {"tasks": 1000, "workflows": 10, "contacts": 1000, "emails": 5000},
+        "features": ["Everything in Free", "Marketing automation", "Webhook triggers", "CSV audit export", "Email support"],
     },
     "business": {
         "name": "Business", "tagline": "For high-volume operations",
         "price": {"month": 19900, "year": 199000},
-        "limits": {"tasks": 10000, "workflows": None, "contacts": None},   # None = unlimited
+        "limits": {"tasks": 10000, "workflows": None, "contacts": None, "emails": 50000},   # None = unlimited
         "features": ["Everything in Pro", "Unlimited workflows and contacts", "Priority support"],
     },
 }
@@ -326,8 +326,22 @@ def usage(db):
         "tasks": db.execute("SELECT COUNT(*) FROM tasks WHERE started_at >= ?", (s["period_start"],)).fetchone()[0],
         "workflows": db.execute("SELECT COUNT(*) FROM workflows").fetchone()[0],
         "contacts": db.execute("SELECT COUNT(*) FROM contacts").fetchone()[0],
+        "emails": db.execute("SELECT COUNT(*) FROM marketing_messages WHERE sent_at >= ?", (s["period_start"],)).fetchone()[0],
     }
     return {k: {"used": used[k], "limit": limits[k]} for k in used}
+
+
+def check_amount(db, kind, amount):
+    """Abort with 402 if adding `amount` of `kind` would pass the plan limit (used for a whole campaign's emails)."""
+    if not current_app.config.get("BILLING_ENFORCE", True):
+        return
+    process_due(db)
+    u = usage(db)[kind]
+    if u["limit"] is not None and u["used"] + amount > u["limit"]:
+        noun, when = _NOUN[kind]
+        plan = PLANS[effective_plan(db)]["name"]
+        left = max(0, u["limit"] - u["used"])
+        fail(402, f"This would send {amount} {noun}s but the {plan} plan has {left} left {when}. Upgrade on the Billing page or narrow the audience.")
 
 
 def enforce(db, kind):
@@ -336,7 +350,7 @@ def enforce(db, kind):
         check_quota(db, kind)
 
 
-_NOUN = {"tasks": ("task", "this billing period"), "workflows": ("workflow", ""), "contacts": ("contact", "")}
+_NOUN = {"tasks": ("task", "this billing period"), "workflows": ("workflow", ""), "contacts": ("contact", ""), "emails": ("marketing email", "this billing period")}
 
 
 def check_quota(db, kind):

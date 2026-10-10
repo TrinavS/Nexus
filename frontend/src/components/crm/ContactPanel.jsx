@@ -137,6 +137,24 @@ export default function ContactPanel({ id, stages, onClose }) {
                   <div className="crm-field wide">
                     <div className="config-toggle">
                       <span>
+                        Receives marketing emails
+                        <span className="config-help" style={{ display: 'block' }}>
+                          Turn off if they unsubscribed. They are never included in a campaign.
+                        </span>
+                      </span>
+                      <span
+                        role="switch"
+                        aria-checked={!val('marketingOptOut')}
+                        tabIndex={0}
+                        className={'toggle ' + (val('marketingOptOut') ? '' : 'on')}
+                        onClick={() => setEdits({ ...edits, marketingOptOut: !val('marketingOptOut') })}
+                        onKeyDown={(e) => (e.key === ' ' || e.key === 'Enter') && (e.preventDefault(), setEdits({ ...edits, marketingOptOut: !val('marketingOptOut') }))}
+                      />
+                    </div>
+                  </div>
+                  <div className="crm-field wide">
+                    <div className="config-toggle">
+                      <span>
                         Active conversation
                         <span className="config-help" style={{ display: 'block' }}>
                           Someone is already talking to them. Follow-up campaigns skip these contacts.

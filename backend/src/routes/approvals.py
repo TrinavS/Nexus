@@ -11,6 +11,7 @@ def serialize_approval(r):
     return {
         "id": r["id"],
         "taskId": r["task_id"],
+        "campaignId": r["campaign_id"],
         "person": r["person"],
         "initials": r["initials"],
         "agent": r["agent"],

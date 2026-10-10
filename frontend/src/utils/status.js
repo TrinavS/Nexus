@@ -8,7 +8,7 @@ export function statusClass(status) {
   if (x.includes('running')) return 'running'
   if (x.includes('awaiting') || x.includes('pending')) return 'pending'
   if (x.includes('failed')) return 'failed'
-  if (x.includes('reject')) return 'rejected'
+  if (x.includes('reject') || x.includes('cancel')) return 'rejected'
   if (x.includes('connected')) return 'connected'
   if (x.includes('active')) return 'connected'
   return 'idle'

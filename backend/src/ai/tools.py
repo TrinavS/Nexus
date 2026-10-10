@@ -7,7 +7,7 @@ import random
 import re
 from dataclasses import dataclass
 
-from .. import crm
+from .. import crm, marketing
 from . import llm
 from .ollama import OllamaError
 
@@ -209,6 +209,18 @@ def answer_question(args, ctx, db):
         if doc is None:
             return "I couldn't find that in the Knowledge Base."
         return f"From “{doc['name']}”: " + " ".join(re.split(r"(?<=\.)\s+", doc["content"])[:2])
+
+
+@tool("create_campaign_draft", "mail", "Draft a marketing email campaign for a goal. Only a draft: a manager must still approve the launch. args: query (the goal), title (campaign name)")
+def create_campaign_draft(args, ctx, db):
+    goal = str(args.get("query") or args.get("message") or "").strip()[:300]
+    if not goal:
+        raise ValueError("Say what the campaign should achieve.")
+    name = str(args.get("title") or goal).strip()[:80]
+    steps, by = marketing.draft_steps(db, goal, 3)
+    campaign_id = marketing.create(db, name, goal, steps, marketing.default_audience(), "Sales Agent")
+    ctx["campaign_id"] = campaign_id
+    return f"Draft “{name}” created with {len(steps)} emails ({by}). Review it and launch it on the Marketing page; launching needs a manager’s approval."
 
 
 @tool("respond", "spark", "Reply to greetings and small talk, or politely decline anything outside Nexus's scope. args: message")

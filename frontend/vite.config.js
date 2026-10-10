@@ -6,7 +6,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
-      '/api': 'http://localhost:6050',
+      '/api': process.env.API_PROXY || 'http://localhost:6050',
     },
   },
 })

@@ -64,7 +64,11 @@ function DecisionModal({ approval, decision, onClose, onConfirm, busy }) {
 
 function ApprovalCard({ approval: a, expanded, onToggleReview, onDecision }) {
   const navigate = useNavigate()
-  const links = a.taskId ? (
+  const links = a.campaignId ? (
+    <button className="link-btn" onClick={() => navigate('/marketing/' + a.campaignId)}>
+      View campaign
+    </button>
+  ) : a.taskId ? (
     <>
       <button className="link-btn" onClick={() => navigate('/command?task=' + a.taskId)}>
         View task
