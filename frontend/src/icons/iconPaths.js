@@ -39,5 +39,6 @@ export const iconPaths = {
       key:'<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M16 7l3 3"/>',
       play:'<path d="m7 4.5 12 7.5-12 7.5z"/>',
       chat:'<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/><path d="M8.5 11h7M8.5 14h4"/>',
+      menu:'<path d="M4 7h16M4 12h16M4 17h16"/>',
       undo:'<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'
 }

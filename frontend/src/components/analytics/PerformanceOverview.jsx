@@ -97,7 +97,7 @@ export default function PerformanceOverview() {
           <div className="pf-sub">PIPELINE NOW</div>
           <HBars rows={funnel.map((f) => ({ label: f.stage, value: f.count }))} />
           <div className="pf-sub">STAGE-BY-STAGE CONVERSION</div>
-          <table className="bi-table">
+          <div className="table-wrap"><table className="bi-table">
             <thead><tr><th>STAGE</th><th>ENTERED</th><th>% OF NEW LEADS</th><th>AVG DAYS BEFORE MOVING ON</th></tr></thead>
             <tbody>
               {L.stages.map((s) => (
@@ -109,7 +109,7 @@ export default function PerformanceOverview() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
           <p className="pf-note">“Entered” counts people who moved into the stage (or were created in it) during these {days} days.</p>
           {L.moves.length ? (
             <>
@@ -120,10 +120,10 @@ export default function PerformanceOverview() {
           {L.sources.length ? (
             <>
               <div className="pf-sub">WHERE NEW LEADS CAME FROM</div>
-              <table className="bi-table">
+              <div className="table-wrap"><table className="bi-table">
                 <thead><tr><th>SOURCE</th><th>LEADS</th><th>WON</th><th>RATE</th></tr></thead>
                 <tbody>{L.sources.map((s) => <tr key={s.source}><td><b>{s.source}</b></td><td>{s.leads}</td><td>{s.won}</td><td>{pct(s.rate)}</td></tr>)}</tbody>
-              </table>
+              </table></div>
             </>
           ) : <div className="bi-empty">New leads from the last {days} days will be broken down by source here.</div>}
         </section>
@@ -178,7 +178,7 @@ export default function PerformanceOverview() {
           </div>
           <Bars series={C.series} color="#7bb0ee" />
           {C.rows.length ? (
-            <table className="bi-table">
+            <div className="table-wrap"><table className="bi-table">
               <thead><tr><th>CAMPAIGN</th><th>SENT</th><th>OPENED</th><th>CLICKED</th><th>UNSUB</th></tr></thead>
               <tbody>
                 {C.rows.map((c) => (
@@ -188,7 +188,7 @@ export default function PerformanceOverview() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           ) : <div className="bi-empty">Launch a campaign to see how each one performs.</div>}
         </section>
 
@@ -209,7 +209,7 @@ export default function PerformanceOverview() {
           <p className="pf-note">Green = completed, red = failed. Typical run: {dur(W.avgDurationSec)}. {W.waiting ? `${W.waiting} still waiting or running.` : ''}</p>
           {W.failingSteps.length ? <p className="pf-note bad">Most failures: {W.failingSteps.map((s) => `“${s.step}” (${s.count})`).join(', ')}</p> : null}
           {W.byWorkflow.length ? (
-            <table className="bi-table">
+            <div className="table-wrap"><table className="bi-table">
               <thead><tr><th>WORKFLOW</th><th>RUNS</th><th>FAILED</th><th>SUCCESS</th></tr></thead>
               <tbody>
                 {W.byWorkflow.map((w) => (
@@ -218,7 +218,7 @@ export default function PerformanceOverview() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           ) : <div className="bi-empty">Runs of your workflows will be summarised here.</div>}
           <div className="pf-sub">AGENT TASKS &amp; APPROVALS</div>
           <div className="pf-mini">

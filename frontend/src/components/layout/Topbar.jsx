@@ -100,7 +100,7 @@ function Bell({ pending, teamPending }) {
   )
 }
 
-export default function Topbar() {
+export default function Topbar({ onMenu = () => {}, menuOpen = false }) {
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const toast = useToast()
@@ -125,6 +125,9 @@ export default function Topbar() {
 
   return (
     <header className="topbar">
+      <button className="icon-btn menu-btn" onClick={onMenu} aria-label="Open the menu" aria-expanded={menuOpen} aria-controls="app-sidebar">
+        <Icon name="menu" />
+      </button>
       <div className="crumb">
         <span>{workspace}</span>
         <Icon name="down" size={12} />

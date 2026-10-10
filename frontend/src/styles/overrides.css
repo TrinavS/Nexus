@@ -59,3 +59,33 @@ a.nav-item.active {
 .ag-run:hover,.ag-run.on{background:#faf9ff}
 .ag-run b{display:block;font-size:10.5px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ag-run small{font-size:9px;color:var(--muted)}
+
+/* Responsive shell: a sidebar that stays in view on desktop and slides in over the page on tablets and phones */
+.sidebar{position:sticky;top:0;height:100vh;align-self:flex-start;overflow-y:auto;overscroll-behavior:contain}
+.sidebar::-webkit-scrollbar{width:6px}.sidebar::-webkit-scrollbar-thumb{background:#ffffff1f;border-radius:99px}
+.menu-btn,.sidebar-close,.sidebar-backdrop{display:none}
+.main{min-width:0}
+@media(max-width:1024px){
+  .app .sidebar{position:fixed;left:0;top:0;bottom:0;height:100vh;height:100dvh;width:min(292px,86vw);flex:none;padding:18px 12px;z-index:60;transform:translateX(-104%);visibility:hidden;
+    transition:transform .24s ease,visibility 0s linear .24s;box-shadow:none}
+  .app .sidebar.open{transform:none;visibility:visible;transition:transform .24s ease,visibility 0s;box-shadow:14px 0 44px #0007}
+  .sidebar-backdrop{display:block;position:fixed;inset:0;z-index:55;background:#0f1426a8;animation:fade-in .2s ease}
+  .sidebar-close{display:grid;place-items:center;position:absolute;top:14px;right:12px;width:32px;height:32px;border:1px solid #ffffff1f;border-radius:9px;background:#ffffff0d;color:#c1c6d2}
+  .sidebar-close:hover{background:#ffffff1a;color:#fff}
+  .menu-btn{display:grid;flex:none;margin-right:12px}
+  .nav-item{padding:12px 12px}
+  .topbar{gap:0}
+  body.menu-open{overflow:hidden}
+}
+@keyframes fade-in{from{opacity:0}to{opacity:1}}
+@media(max-width:620px){
+  .top-actions{flex:1;width:auto;min-width:0}
+  .menu-btn{margin-right:8px}
+  .global-search{min-width:0}
+}
+
+/* Nothing in a grid may force the page wider than the screen: let cards shrink and scroll their own tables */
+.dashboard-grid>*,.layout-two>*,.layout-wide>*,.settings-grid>*,.audit-layout>*,.agent-grid>*,.integration-grid>*,.metrics>*,.pf-grid>*,.bi-grid>*,.wf-main>*,.wf-design>*,.au-design>*{min-width:0}
+.table-wrap{max-width:100%;-webkit-overflow-scrolling:touch}
+@media(max-width:700px){.bi-table{display:block;overflow-x:auto;max-width:100%}}
+@media(max-width:850px){.dashboard-grid,.layout-two,.layout-wide{grid-template-columns:minmax(0,1fr)}}

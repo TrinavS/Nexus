@@ -5,7 +5,7 @@ import { pages } from '../../data/navigation'
 import { useApi } from '../../hooks/useApi'
 import { useMe } from '../../hooks/useMe'
 
-export default function Sidebar() {
+export default function Sidebar({ open = false, onClose = () => {} }) {
   const me = useMe()
   const { data: bill } = useApi('/api/billing', { until: () => false, intervalMs: 5000 })
   const tasks = bill?.usage.tasks
@@ -18,8 +18,11 @@ export default function Sidebar() {
   }))
 
   return (
-    <aside className="sidebar">
-      <NavLink className="brand" to="/">
+    <aside className={'sidebar' + (open ? ' open' : '')} id="app-sidebar" aria-label="Sidebar">
+      <button className="sidebar-close" onClick={onClose} aria-label="Close the menu">
+        <Icon name="close" size={16} />
+      </button>
+      <NavLink className="brand" to="/" onClick={onClose}>
         <span className="brand-mark">
           <Icon name="nexus" size={21} />
         </span>
@@ -36,6 +39,7 @@ export default function Sidebar() {
               to={p.path}
               end={p.path === '/'}
               title={p.label}
+              onClick={onClose}
               className={({ isActive }) => 'nav-item' + (isActive ? ' active' : '')}
             >
               <Icon name={p.icon} />
@@ -50,7 +54,7 @@ export default function Sidebar() {
           <div className="side-note-title">{bill ? `${bill.plan[0].toUpperCase()}${bill.plan.slice(1)} plan${bill.status === 'trialing' ? ' · trial' : bill.status === 'past_due' ? ' · payment due' : ''}` : 'Your AI workspace'}</div>
           <div className="side-note-copy">
             {tasks ? `${tasks.used.toLocaleString()}${tasks.limit == null ? '' : ' of ' + tasks.limit.toLocaleString()} tasks used this period.` : 'Agents are working safely inside your business guardrails.'}{' '}
-            <NavLink to="/billing" style={{ color: '#b9adff', fontWeight: 700 }}>Billing →</NavLink>
+            <NavLink to="/billing" onClick={onClose} style={{ color: '#b9adff', fontWeight: 700 }}>Billing →</NavLink>
           </div>
         </div>
         <div className="workspace-user">
