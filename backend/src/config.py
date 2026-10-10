@@ -48,6 +48,18 @@ class Config:
     # Omnichannel inbox: the "simulate an incoming message" control, and background AI triage of new messages
     INBOX_SIMULATE = os.getenv("INBOX_SIMULATE", "1") == "1"
     INBOX_AI_AUTO = os.getenv("INBOX_AI_AUTO", "1") == "1"
+    # These channels are intentionally paused while provider setup is pending.
+    INBOX_PAUSED_CHANNELS = {c.strip().lower() for c in os.getenv("INBOX_PAUSED_CHANNELS", "whatsapp,messenger").split(",") if c.strip()}
+
+    # Outbound inbox email. Credentials are supplied in the environment or root .env file.
+    SMTP_HOST = os.getenv("SMTP_HOST", "").strip()
+    SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
+    SMTP_USERNAME = os.getenv("SMTP_USERNAME", "")
+    SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
+    SMTP_FROM = os.getenv("SMTP_FROM", "").strip()
+    SMTP_USE_TLS = os.getenv("SMTP_USE_TLS", "1") == "1"       # STARTTLS, usually port 587
+    SMTP_USE_SSL = os.getenv("SMTP_USE_SSL", "0") == "1"       # implicit TLS, usually port 465
+    SMTP_TIMEOUT = int(os.getenv("SMTP_TIMEOUT", "20"))
 
     # Automations: the background scheduler (schedules, delays, retries), events from other modules, the 'advance time' test control,
     # and WORKFLOW_SYNC (run each automation inline instead of in a background thread; the tests use it)

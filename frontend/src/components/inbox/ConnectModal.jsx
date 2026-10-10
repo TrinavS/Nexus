@@ -19,7 +19,7 @@ export default function ConnectModal({ onClose }) {
   }, [onClose])
 
   const sample = setup
-    ? `curl -X POST '${setup.webhookUrl}' \\\n  -H 'Content-Type: application/json' \\\n  -d '{"channel":"whatsapp","from":"+14155550100","name":"Alex","message":"Hello"}'`
+    ? `curl -X POST '${setup.webhookUrl}' \\\n  -H 'Content-Type: application/json' \\\n  -d '{"channel":"email","from":"alex@example.com","name":"Alex","subject":"Hello","message":"I have a question."}'`
     : ''
 
   async function copy(text) {
@@ -46,12 +46,38 @@ export default function ConnectModal({ onClose }) {
       <section className="modal wf-modal" role="dialog" aria-modal="true" aria-labelledby="ib-conn-title">
         <h2 id="ib-conn-title">Connect channels</h2>
         <p>
-          Email, WhatsApp, website chat and social messaging all deliver into the inbox the same way: your channel provider calls this URL whenever a customer writes in. Keep it secret, anyone with it can add messages.
-          Replies you send are simulated for now, nothing leaves Nexus.
+          Connected channels deliver inbound messages to this webhook. Keep the URL secret because anyone with it can add messages. Email replies use SMTP when configured. WhatsApp and Facebook Messenger are paused.
         </p>
         {error ? <div className="notice">Couldn’t load the setup details: {error}</div> : null}
         {setup ? (
           <>
+            <div className="wb-field">
+              <label>OUTBOUND EMAIL (SMTP)</label>
+              <div className="ib-fields">
+                <div>
+                  <code>{setup.emailTransport?.configured ? 'Ready' : 'Not configured'}</code>
+                  <span>{setup.emailTransport?.message}</span>
+                </div>
+                {setup.emailTransport?.configured ? (
+                  <div>
+                    <code>{setup.emailTransport.from}</code>
+                    <span>{setup.emailTransport.host}:{setup.emailTransport.port} · {setup.emailTransport.security}</span>
+                  </div>
+                ) : null}
+                {!setup.emailTransport?.smtpConfigured ? (
+                  <div>
+                    <code>Backend environment</code>
+                    <span>Set SMTP_HOST, SMTP_FROM, and the SMTP port/security settings in the root .env file. Add SMTP_USERNAME and SMTP_PASSWORD if your server requires authentication, then restart the backend.</span>
+                  </div>
+                ) : null}
+                {setup.emailTransport?.smtpConfigured && !setup.emailTransport?.channelEnabled ? (
+                  <div>
+                    <code>Email connector</code>
+                    <span>Switch Email on in Integrations to enable inbox replies.</span>
+                  </div>
+                ) : null}
+              </div>
+            </div>
             <div className="wb-field">
               <label>WEBHOOK URL (POST, JSON)</label>
               <div className="wb-link">
@@ -74,6 +100,7 @@ export default function ConnectModal({ onClose }) {
                   </div>
                 ))}
               </div>
+              {setup.pausedChannels?.length ? <small className="card-sub">Paused channels: {setup.pausedChannels.map((id) => id === 'messenger' ? 'Facebook Messenger' : id).join(', ')}.</small> : null}
             </div>
             <div className="wb-field">
               <label>TRY IT FROM A TERMINAL</label>

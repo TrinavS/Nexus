@@ -47,8 +47,8 @@ export default function SimulateModal({ channels, onClose, onSent }) {
             <label htmlFor="ib-ch">CHANNEL</label>
             <select id="ib-ch" value={f.channel} onChange={set('channel')}>
               {channels.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.label}
+                <option key={c.id} value={c.id} disabled={c.paused}>
+                  {c.label}{c.paused ? ' (paused)' : ''}
                 </option>
               ))}
             </select>
