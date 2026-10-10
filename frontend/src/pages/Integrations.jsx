@@ -9,6 +9,7 @@ import { useApi } from '../hooks/useApi'
 export default function Integrations() {
   const toast = useToast()
   const { data, loading, error } = useApi('/api/integrations')
+  const { data: inboxMeta } = useApi('/api/inbox/summary')
 
   async function flip(d) {
     try {
@@ -29,7 +30,7 @@ export default function Integrations() {
       />
       <div className="demo-banner">
         <Icon name="plug" />
-        These are demo connectors. They behave like the real tools, but nothing leaves this workspace: no email is sent and no money moves.
+        Most connectors are demos. Inbox email replies use SMTP when configured; marketing email and other connector actions remain simulated.
       </div>
       <LoadState loading={loading} error={error}>
         <div className="integration-grid">
@@ -44,7 +45,15 @@ export default function Integrations() {
               <h3>{d.name}</h3>
               <p>{d.desc}</p>
               <div className="integration-foot">
-                <span className="integration-note">{d.status}</span>
+                <span className="integration-note">
+                  {d.name === 'Email'
+                    ? inboxMeta?.emailTransport?.configured
+                      ? `Inbox SMTP ready · ${inboxMeta.emailTransport.host}:${inboxMeta.emailTransport.port}`
+                      : inboxMeta?.emailTransport?.smtpConfigured && !inboxMeta?.emailTransport?.channelEnabled
+                        ? 'Email connector switched off · inbox replies are disabled'
+                        : 'Inbox SMTP not configured · email replies cannot be sent'
+                    : d.status}
+                </span>
                 <button className="btn small" disabled={!d.available} onClick={() => flip(d)} aria-label={`${d.connected ? 'Switch off' : 'Switch on'} ${d.name}`}>
                   {!d.available ? 'Coming soon' : d.connected ? 'Switch off' : 'Switch on'}
                 </button>
@@ -59,8 +68,7 @@ export default function Integrations() {
       <div className="card info-panel" style={{ marginTop: 14 }}>
         <h3>How connectors fit in</h3>
         <p>
-          Agents only use the connectors listed under “Used by”. Anything that would change the outside world, such as sending an
-          email or issuing a large refund, pauses on the Approvals page first, and every call is recorded in Activity Logs. The limits are set in Settings. Switch a connector off and the agents that rely on it stop and say why.
+          Agents only use the connectors listed under “Used by”. Agent actions that need review pause on the Approvals page, and activity is recorded in Activity Logs. Inbox replies are sent by a person; email replies use configured SMTP. Switch a connector off and the agents that rely on it stop and say why.
         </p>
       </div>
     </>
