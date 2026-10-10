@@ -6,6 +6,7 @@ Demo activity (tasks, approvals, audit events) is only created when SEED_DEMO_DA
 import json
 from datetime import datetime, timedelta
 
+import random
 import secrets
 
 from .ai.tools import INVOICES
@@ -279,3 +280,50 @@ def backfill_crm(db):
     db.execute("INSERT INTO meta (key, value) VALUES ('crm_sample_seeded', '1')")
     db.execute("UPDATE integrations SET description = ?, status = ? WHERE name = 'CRM'",
                ("Contacts, pipeline and notes. Agents and workflows read from it and write back to it.", "Built in · see the CRM tab"))
+
+
+# Product catalog used by the predictive demand forecast. Always present; the orders that give it history are demo-only.
+PRODUCTS = [
+    # sku, name, category, price, stock
+    ("ST-01", "Everyday Tote", "Bags", 48, 84),
+    ("BT-04", "Studio Bottle", "Drinkware", 36, 12),
+    ("AC-12", "Canvas Pouch", "Accessories", 22, 7),
+    ("WT-09", "Weekend Cap", "Apparel", 32, 45),
+]
+
+_DEMO_SOURCES = ["Online store", "Online store", "Online store", "Wholesale", "Retail"]
+
+
+def backfill_order_data(db, demo=False):
+    """Seed the product catalog on first run; add demo order history only when demo data is enabled."""
+    if not db.execute("SELECT COUNT(*) FROM products").fetchone()[0]:
+        db.executemany("INSERT INTO products (sku, name, category, price, stock) VALUES (?,?,?,?,?)", PRODUCTS)
+    if not demo or db.execute("SELECT COUNT(*) FROM orders").fetchone()[0]:
+        return
+
+    rng = random.Random(20261010)              # deterministic so the demo looks the same on every machine
+    skus = [p[0] for p in PRODUCTS]
+    prices = {p[0]: p[3] for p in PRODUCTS}
+    counter = 2000
+
+    def place(when, seasonal, qty_bump=0):
+        nonlocal counter
+        counter += 1
+        paid = "Paid" if rng.random() < 0.85 else "Pending"
+        db.execute(
+            "INSERT INTO orders (number, customer, email, source, status, payment, created_at) VALUES (?,?,?,?,?,?,?)",
+            (f"NS-{counter}", f"Demo customer {counter}", f"customer{counter}@example.com", rng.choice(_DEMO_SOURCES),
+             "Delivered", paid, when.isoformat(timespec="seconds")),
+        )
+        order_id = db.execute("SELECT last_insert_rowid()").fetchone()[0]
+        for sku in rng.sample(skus, rng.randint(1, min(2, len(skus)))):
+            qty = max(1, round(rng.randint(1, 3) * seasonal) + qty_bump)
+            db.execute("INSERT INTO order_items (order_id, sku, qty, price) VALUES (?,?,?,?)", (order_id, sku, qty, prices[sku]))
+
+    for days_ago in range(119, -1, -1):
+        day = datetime.now() - timedelta(days=days_ago)
+        seasonal = 1.0 + 0.35 * ((days_ago % 30) < 10)     # a gentle monthly bump so a trend is visible
+        spike = days_ago in (37, 84)                       # two busy days so anomaly detection has something to find
+        for _ in range(rng.randint(0, 3) + (12 if spike else 0)):
+            when = day.replace(hour=rng.randint(8, 20), minute=rng.randint(0, 59), second=0, microsecond=0)
+            place(when, seasonal, qty_bump=6 if spike else 0)

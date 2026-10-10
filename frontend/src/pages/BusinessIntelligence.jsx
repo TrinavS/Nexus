@@ -35,12 +35,20 @@ export default function BusinessIntelligence() {
   const [orders, setOrders] = useState(readOrders)
   const [report, setReport] = useState(null)
   const [reportLoading, setReportLoading] = useState(false)
+  const [predictiveTab, setPredictiveTab] = useState('leads')
+  const [insight, setInsight] = useState(null)
+  const [insightLoading, setInsightLoading] = useState(false)
   const { data: crmSummary, error: crmSummaryError } = useApi('/api/crm/summary', { until: () => false, intervalMs: 15000 })
   const { data: crmData, error: crmError } = useApi('/api/crm/contacts?limit=500', { until: () => false, intervalMs: 15000 })
   const { data: marketingSummary, error: marketingError } = useApi('/api/marketing/summary', { until: () => false, intervalMs: 15000 })
   const { data: campaignData } = useApi('/api/marketing/campaigns', { until: () => false, intervalMs: 15000 })
   const { data: webinarSummary, error: webinarError } = useApi('/api/webinars/summary', { until: () => false, intervalMs: 15000 })
   const { data: webinarData } = useApi('/api/webinars/', { until: () => false, intervalMs: 15000 })
+  const { data: predictiveOverview } = useApi('/api/predictive/overview', { until: () => false, intervalMs: 30000 })
+  const { data: leadData } = useApi('/api/predictive/leads?limit=25', { until: () => false, intervalMs: 30000 })
+  const { data: churnData } = useApi('/api/predictive/churn?limit=25', { until: () => false, intervalMs: 30000 })
+  const { data: forecastData } = useApi('/api/predictive/forecast?days=90&months=3', { until: () => false, intervalMs: 30000 })
+  const { data: anomalyData } = useApi('/api/predictive/anomalies?window=30', { until: () => false, intervalMs: 30000 })
 
   useEffect(() => {
     const reload = () => setOrders(readOrders())
@@ -139,6 +147,24 @@ export default function BusinessIntelligence() {
     }
   }
 
+  const leads = leadData?.leads ?? []
+  const atRiskAccounts = churnData?.accounts ?? []
+  const salesForecast = forecastData?.sales
+  const demandForecast = forecastData?.demand
+  const anomalies = anomalyData?.anomalies ?? []
+
+  async function generateInsights() {
+    setInsightLoading(true)
+    try {
+      const response = await api('/api/predictive/insights', { method: 'POST', body: JSON.stringify({}) })
+      setInsight(response)
+    } catch (error) {
+      toast(error.message || 'Could not generate insights.')
+    } finally {
+      setInsightLoading(false)
+    }
+  }
+
   const hasErrors = crmSummaryError || crmError || marketingError || webinarError
 
   return (
@@ -192,6 +218,105 @@ export default function BusinessIntelligence() {
           <div className="section-heading"><div><h2>Webinar registrations & attendance</h2><p>{webinarSummary?.total ?? webinars.length} webinars in the workspace</p></div></div>
           <div className="bi-webinar-kpis"><div><b>{webinarRegistrations.toLocaleString()}</b><span>Registrations</span></div><div><b>{webinarAttended.toLocaleString()}</b><span>Attended</span></div><div><b>{attendanceRate == null ? '—' : percent(attendanceRate)}</b><span>Completed webinar attendance</span></div></div>
           {webinars.length ? <div className="table-wrap"><table className="bi-table"><thead><tr><th>WEBINAR</th><th>STATUS</th><th>REGISTERED</th><th>ATTENDED</th><th>ATTENDANCE</th></tr></thead><tbody>{webinars.map((webinar) => <tr key={webinar.id}><td><b>{webinar.title}</b><small>{webinar.start}</small></td><td>{webinar.status}</td><td>{numberOrZero(webinar.stats?.signedUp)}</td><td>{numberOrZero(webinar.stats?.attended)}</td><td>{webinar.stats?.attendanceRate == null ? '—' : percent(webinar.stats.attendanceRate)}</td></tr>)}</tbody></table></div> : <div className="bi-empty">Webinar performance will appear when events are created.</div>}
+        </section>
+
+        <section className="card bi-panel bi-predictive">
+          <div className="bi-predictive-head">
+            <div className="section-heading">
+              <div>
+                <h2>Predictive analytics</h2>
+                <p>Lead scores, churn risk, sales and demand forecasts, and anomaly detection from your workspace data.</p>
+              </div>
+            </div>
+            <button className="btn" disabled={insightLoading} onClick={generateInsights}><Icon name={insightLoading ? 'refresh' : 'spark'} />{insightLoading ? 'Analysing…' : 'AI insights'}</button>
+          </div>
+
+          <div className="bi-predictive-kpis">
+            <div><span>Open leads scored</span><b>{predictiveOverview ? predictiveOverview.leads.count : '—'}</b><small>{predictiveOverview ? predictiveOverview.leads.hot + ' grade A · avg ' + predictiveOverview.leads.average : ' '}</small></div>
+            <div><span>Accounts at risk</span><b>{predictiveOverview ? predictiveOverview.churn.count : '—'}</b><small>{predictiveOverview ? predictiveOverview.churn.high + ' high · avg risk ' + predictiveOverview.churn.average : ' '}</small></div>
+            <div><span>Anomalies · 30 days</span><b>{predictiveOverview ? predictiveOverview.anomalies.count : '—'}</b><small>{predictiveOverview ? predictiveOverview.anomalies.high + ' high severity' : ' '}</small></div>
+          </div>
+
+          <div className="bi-tabs" role="tablist">
+            {[['leads', 'Lead scores'], ['churn', 'Churn risk'], ['sales', 'Sales forecast'], ['demand', 'Demand forecast'], ['anomalies', 'Anomalies']].map(([id, label]) => (
+              <button key={id} role="tab" aria-selected={predictiveTab === id} className={predictiveTab === id ? 'active' : ''} onClick={() => setPredictiveTab(id)}>{label}</button>
+            ))}
+          </div>
+
+          {predictiveTab === 'leads' && (leads.length ? (
+            <div className="table-wrap"><table className="bi-table"><thead><tr><th>LEAD</th><th>STAGE</th><th>SCORE</th><th>TOP DRIVER</th><th>NEXT ACTION</th></tr></thead><tbody>{leads.map((lead) => (
+              <tr key={lead.id}>
+                <td><b>{lead.name}</b><small>{lead.company}</small></td>
+                <td>{lead.stage}<small>{lead.plan || 'No plan'}{lead.annualPrice ? ' · ' + money(lead.annualPrice) : ''}</small></td>
+                <td><span className={'bi-score ' + lead.grade.toLowerCase()}>{lead.score}<i>{lead.grade}</i></span></td>
+                <td>{lead.drivers[0] ? lead.drivers[0].label : '—'}<small>{lead.drivers.map((driver) => (driver.points > 0 ? '+' : '') + driver.points).join(' · ')}</small></td>
+                <td>{lead.action}</td>
+              </tr>))}</tbody></table></div>
+          ) : <div className="bi-empty">Leads appear here once your pipeline has open contacts.</div>)}
+
+          {predictiveTab === 'churn' && (atRiskAccounts.length ? (
+            <div className="table-wrap"><table className="bi-table"><thead><tr><th>ACCOUNT</th><th>STAGE</th><th>RISK</th><th>DRIVER</th><th>RETENTION ACTION</th></tr></thead><tbody>{atRiskAccounts.map((account) => (
+              <tr key={account.id}>
+                <td><b>{account.company}</b><small>{account.name}</small></td>
+                <td>{account.stage}<small>{account.annualPrice ? money(account.annualPrice) + '/yr' : '—'}</small></td>
+                <td><span className={'bi-band ' + account.band}>{account.risk}<i>{account.band}</i></span></td>
+                <td>{account.drivers[0] ? account.drivers[0].label : '—'}</td>
+                <td>{account.action}</td>
+              </tr>))}</tbody></table></div>
+          ) : <div className="bi-empty">Add priced accounts to the CRM to estimate churn risk.</div>)}
+
+          {predictiveTab === 'sales' && (salesForecast ? (
+            <>
+              <div className="bi-forecast-buckets">{salesForecast.buckets.map((bucket) => (
+                <div className="bi-forecast-card" key={bucket.days}><span>{bucket.label}</span><b>{money(bucket.expected)}</b><small>{money(bucket.low)} – {money(bucket.high)}</small></div>
+              ))}</div>
+              <div className="bi-value-list">
+                <div><span>Weighted pipeline</span><b>{money(salesForecast.weightedPipeline)}</b></div>
+                <div><span>Average deal value</span><b>{money(salesForecast.averageDealValue)}</b></div>
+                <div><span>Monthly run-rate · trailing 90 days</span><b>{money(salesForecast.runRateMonthly)}</b></div>
+                <div><span>Existing customers</span><b>{salesForecast.customers.toLocaleString()}</b></div>
+              </div>
+              <div className="bi-footnote">{salesForecast.assumptions.join(' ')}</div>
+            </>
+          ) : <div className="bi-empty">Loading forecast…</div>)}
+
+          {predictiveTab === 'demand' && (demandForecast ? (
+            <>
+              <div className="bi-demand-kpis">{demandForecast.months.map((month) => (
+                <div key={month.month}><b>{Math.round(month.units).toLocaleString()}</b><span>{month.month} · projected units</span></div>
+              ))}</div>
+              <div className="table-wrap"><table className="bi-table"><thead><tr><th>PRODUCT</th><th>AVG/MONTH</th><th>NEXT 3 MONTHS</th><th>STOCK</th><th>COVER</th><th>RISK</th></tr></thead><tbody>{demandForecast.products.map((product) => (
+                <tr key={product.sku}>
+                  <td><b>{product.name}</b><small>{product.sku} · {product.category}</small></td>
+                  <td>{numberOrZero(product.avgMonthly)}</td>
+                  <td>{product.forecast.map((value) => Math.round(value)).join(' · ')}</td>
+                  <td>{product.stock}</td>
+                  <td>{product.daysOfCover == null ? '—' : product.daysOfCover + ' days'}</td>
+                  <td><span className={'bi-band ' + product.risk}>{product.risk}</span></td>
+                </tr>))}</tbody></table></div>
+              {!demandForecast.hasHistory ? <div className="bi-footnote">No order history yet — the forecast fills in as orders are recorded.</div> : null}
+            </>
+          ) : <div className="bi-empty">Loading demand forecast…</div>)}
+
+          {predictiveTab === 'anomalies' && (anomalies.length ? (
+            <div className="table-wrap"><table className="bi-table"><thead><tr><th>METRIC</th><th>DATE</th><th>OBSERVED</th><th>EXPECTED</th><th>DEVIATION</th><th>SEVERITY</th></tr></thead><tbody>{anomalies.map((anomaly, index) => (
+              <tr key={index}>
+                <td><b>{anomaly.metric}</b><small>{anomaly.direction}</small></td>
+                <td>{anomaly.date}</td>
+                <td>{numberOrZero(anomaly.observed).toLocaleString()}</td>
+                <td>{numberOrZero(anomaly.expected).toLocaleString()}</td>
+                <td>z = {anomaly.z}</td>
+                <td><span className={'bi-band ' + anomaly.severity}>{anomaly.severity}</span></td>
+              </tr>))}</tbody></table></div>
+          ) : <div className="bi-empty">No unusual activity in the last 30 days.</div>)}
+
+          {insight ? (
+            <div className="bi-report-result">
+              <p>{insight.summary}</p>
+              <div className="bi-recommendations">{insight.recommendations.map((recommendation, index) => <div key={index}><span>{index + 1}</span><p>{recommendation}</p></div>)}</div>
+              <small>Generated by {insight.generatedBy}</small>
+            </div>
+          ) : null}
         </section>
 
         <section className="card bi-report">

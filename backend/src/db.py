@@ -444,6 +444,37 @@ CREATE TABLE IF NOT EXISTS workflows (
     next_run_at TEXT
 );
 
+CREATE TABLE IF NOT EXISTS products (
+    id       INTEGER PRIMARY KEY,
+    sku      TEXT NOT NULL UNIQUE,
+    name     TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT '',
+    price    REAL NOT NULL DEFAULT 0,
+    stock    INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS orders (               -- recorded sales used by the predictive analytics demand forecast
+    id          INTEGER PRIMARY KEY,
+    number      TEXT NOT NULL UNIQUE,
+    customer    TEXT NOT NULL,
+    email       TEXT NOT NULL DEFAULT '',
+    source      TEXT NOT NULL DEFAULT 'Online store',
+    status      TEXT NOT NULL DEFAULT 'New',
+    payment     TEXT NOT NULL DEFAULT 'Pending',  -- Paid | Pending | Refunded
+    campaign_id INTEGER,
+    created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_orders_created ON orders(created_at);
+
+CREATE TABLE IF NOT EXISTS order_items (
+    id       INTEGER PRIMARY KEY,
+    order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    sku      TEXT NOT NULL,
+    qty      INTEGER NOT NULL DEFAULT 1,
+    price    REAL NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_order_items_sku ON order_items(sku);
+
 """
 
 
@@ -494,7 +525,8 @@ def close_db(_exc=None):
 def init_db(app):
     """Create tables and seed demo data on first run."""
     from .billing import ensure_subscription
-    from .seed import backfill_crm, backfill_inbox, backfill_knowledge, backfill_webhook_tokens, backfill_workflows, seed_if_empty
+    from .seed import (backfill_crm, backfill_inbox, backfill_knowledge, backfill_order_data,
+                       backfill_webhook_tokens, backfill_workflows, seed_if_empty)
 
     path = Path(app.config["DATABASE_PATH"])
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -519,6 +551,7 @@ def init_db(app):
         )
         backfill_knowledge(db)
         backfill_crm(db)
+        backfill_order_data(db, app.config["SEED_DEMO_DATA"])
         ensure_subscription(db)
         backfill_workflows(db)
         backfill_webhook_tokens(db)
