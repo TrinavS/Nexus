@@ -1,9 +1,9 @@
 import Icon from '../icons/Icon'
 import Badge from './ui/Badge'
-import { useToast } from '../context/toast'
+import { useNavigate } from 'react-router-dom'
 
 export default function AgentCard({ agent }) {
-  const toast = useToast()
+  const navigate = useNavigate()
 
   return (
     <article className="card agent-card">
@@ -21,7 +21,7 @@ export default function AgentCard({ agent }) {
           <span>Tasks completed</span>
         </div>
         <div>
-          <strong>98.4%</strong>
+          <strong>{agent.successRate == null ? '—' : agent.successRate + '%'}</strong>
           <span>Success rate</span>
         </div>
         <div>
@@ -30,9 +30,9 @@ export default function AgentCard({ agent }) {
         </div>
       </div>
       <div className="agent-footer">
-        <span className="agent-last">Updated just now</span>
-        <button className="btn small" onClick={() => toast(agent.name + ' details · Demo only')}>
-          Open agent <Icon name="arrow" size={11} />
+        <span className="agent-last">{agent.status === 'Active' ? 'Has work in progress' : 'Free for new tasks'}</span>
+        <button className="btn small" onClick={() => navigate('/tasks?q=' + encodeURIComponent(agent.name))}>
+          View its tasks <Icon name="arrow" size={11} />
         </button>
       </div>
     </article>

@@ -3,8 +3,10 @@ import { NavLink } from 'react-router-dom'
 import Icon from '../../icons/Icon'
 import { pages } from '../../data/navigation'
 import { useApi } from '../../hooks/useApi'
+import { useMe } from '../../hooks/useMe'
 
 export default function Sidebar() {
+  const me = useMe()
   // Badge counts: refresh every 5s, and immediately after any `nexus:changed` event.
   const { data: stats } = useApi('/api/dashboard/stats', { until: () => false, intervalMs: 5000 })
   const counts = { tasks: stats?.openTasks, approvals: stats?.pendingApprovals }
@@ -47,10 +49,10 @@ export default function Sidebar() {
           <div className="side-note-copy">Agents are working safely inside your business guardrails.</div>
         </div>
         <div className="workspace-user">
-          <div className="avatar">SC</div>
+          <div className="avatar">{me.initials}</div>
           <div className="user-info">
-            <div className="user-name">Sarah Chen</div>
-            <div className="user-role">Workspace admin</div>
+            <div className="user-name">{me.name}</div>
+            <div className="user-role">{me.role}</div>
           </div>
           <span className="side-more">
             <Icon name="more" />

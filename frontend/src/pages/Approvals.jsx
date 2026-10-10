@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import Icon from '../icons/Icon'
 import Badge from '../components/ui/Badge'
@@ -27,9 +28,9 @@ function DecisionModal({ approval, decision, onClose, onConfirm, busy }) {
         </span>
         <h2 id="modal-title">{verb}?</h2>
         <p>
-          You are deciding on a sensitive action. This demo requires an explicit manager decision.{' '}
+          You are deciding on a sensitive action. It stays paused until someone decides.{' '}
           {decision === 'approve'
-            ? 'Approval will authorize the agent to proceed in the illustrative workflow.'
+            ? 'Approving lets the task continue with its remaining steps.'
             : 'The agent will stop and the requester will be notified.'}
         </p>
         <div className="modal-review">
@@ -62,6 +63,17 @@ function DecisionModal({ approval, decision, onClose, onConfirm, busy }) {
 }
 
 function ApprovalCard({ approval: a, expanded, onToggleReview, onDecision }) {
+  const navigate = useNavigate()
+  const links = a.taskId ? (
+    <>
+      <button className="link-btn" onClick={() => navigate('/command?task=' + a.taskId)}>
+        View task
+      </button>
+      <button className="link-btn" onClick={() => navigate('/activity?task=' + a.taskId)}>
+        Audit trail
+      </button>
+    </>
+  ) : null
   if (a.status !== 'pending') {
     const verdict = a.status === 'approved' ? 'Approved' : 'Rejected'
     return (
@@ -83,6 +95,7 @@ function ApprovalCard({ approval: a, expanded, onToggleReview, onDecision }) {
           {verdict} by {a.decidedBy} · {a.decidedAt}
           {a.note ? ' · “' + a.note + '”' : ''} · {a.amount}
         </div>
+        <div style={{ display: 'flex', gap: 10, marginTop: 6 }}>{links}</div>
       </article>
     )
   }
@@ -124,7 +137,8 @@ function ApprovalCard({ approval: a, expanded, onToggleReview, onDecision }) {
         <span>
           <Icon name="shield" size={12} /> &nbsp;Action paused until a manager decides
         </span>
-        <div style={{ display: 'flex', gap: 7 }}>
+        <div style={{ display: 'flex', gap: 7, alignItems: 'center' }}>
+          {links}
           <button className="btn small" onClick={() => onToggleReview(a.id)}>
             {expanded ? 'Hide details' : 'Review details'}
           </button>
@@ -206,7 +220,9 @@ export default function Approvals() {
       <div className="approval-list">
         {approvalData.length === 0 ? (
           <div style={{ padding: 28, textAlign: 'center', color: '#9097a5', fontSize: 11 }}>
-            {tab === 'pending' ? 'Nothing is waiting for review.' : `No ${tab} requests yet.`}
+            {tab === 'pending'
+              ? 'Nothing is waiting for review. When an agent reaches a sensitive step (an email, a refund over $1,000, a discount over 15%) it pauses here.'
+              : `No ${tab} requests yet.`}
           </div>
         ) : null}
         {approvalData.map((a) => (

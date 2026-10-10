@@ -8,10 +8,9 @@ CREATE TABLE IF NOT EXISTS agents (
     id          INTEGER PRIMARY KEY,
     name        TEXT NOT NULL UNIQUE,
     type        TEXT NOT NULL,
-    status      TEXT NOT NULL,
     icon        TEXT NOT NULL,
     color       TEXT NOT NULL DEFAULT '',
-    last_active TEXT NOT NULL,
+    last_active TEXT NOT NULL DEFAULT '',   -- '' = has never run a task
     tasks_count INTEGER NOT NULL DEFAULT 0
 );
 
@@ -95,7 +94,8 @@ CREATE TABLE IF NOT EXISTS integrations (
     brand       TEXT NOT NULL DEFAULT '',
     icon        TEXT NOT NULL,
     status      TEXT NOT NULL,
-    connected   INTEGER NOT NULL DEFAULT 0
+    connected   INTEGER NOT NULL DEFAULT 0,
+    used_by     TEXT NOT NULL DEFAULT ''          -- which agents/features rely on this connector
 );
 
 CREATE TABLE IF NOT EXISTS knowledge_sources (
@@ -118,10 +118,6 @@ CREATE TABLE IF NOT EXISTS workflows (
     updated_at  TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS metrics (
-    key   TEXT PRIMARY KEY,
-    value REAL NOT NULL
-);
 """
 
 
@@ -131,6 +127,7 @@ MIGRATIONS = [
     ("audit_log", "category", "TEXT NOT NULL DEFAULT 'system'"),
     ("knowledge_sources", "content", "TEXT NOT NULL DEFAULT ''"),
     ("tasks", "workflow_id", "TEXT"),
+    ("integrations", "used_by", "TEXT NOT NULL DEFAULT ''"),
 ]
 
 
@@ -173,7 +170,7 @@ def init_db(app):
         db.execute("PRAGMA journal_mode = WAL")
         migrate(db)
         db.executescript(SCHEMA)
-        seed_if_empty(db)
+        seed_if_empty(db, app.config["SEED_DEMO_DATA"])
         backfill_knowledge(db)
         backfill_workflows(db)
         db.commit()

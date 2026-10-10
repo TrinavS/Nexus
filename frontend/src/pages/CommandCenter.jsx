@@ -3,8 +3,8 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import Icon from '../icons/Icon'
 import Badge from '../components/ui/Badge'
 import PageHeading from '../components/ui/PageHeading'
-import { useToast } from '../context/toast'
 import { useApi } from '../hooks/useApi'
+import { useMe } from '../hooks/useMe'
 import { useStartTask } from '../hooks/useStartTask'
 import Rich from '../utils/rich'
 
@@ -17,10 +17,17 @@ const agentIcons = {
   'Scheduling Agent': 'calendar',
 }
 
-function Message({ user, children, time }) {
+const examples = [
+  'Follow up with last week’s leads',
+  'Refund invoice INV-2084',
+  'What is our refund limit?',
+  'Schedule a team meeting next week',
+]
+
+function Message({ user, children, time, initials }) {
   return (
     <div className={'message ' + (user ? 'user' : '')}>
-      <div className="message-avatar">{user ? 'SC' : <Icon name="spark" size={14} />}</div>
+      <div className="message-avatar">{user ? initials : <Icon name="spark" size={14} />}</div>
       <div>
         <div className="bubble">
           {children}
@@ -56,8 +63,8 @@ function Timeline({ steps, awaiting }) {
 
 export default function CommandCenter() {
   const navigate = useNavigate()
-  const toast = useToast()
   const startTask = useStartTask()
+  const me = useMe()
   const [params] = useSearchParams()
   const taskId = params.get('task')
   const { data: task, error } = useApi(taskId ? '/api/tasks/' + taskId : null, { until: (t) => SETTLED.includes(t.status) })
@@ -103,12 +110,21 @@ export default function CommandCenter() {
           <div className="chat-body">
             {error ? <div style={{ color: '#b42318', fontSize: 11 }}>Couldn’t load this task: {error}</div> : null}
             {!taskId ? (
-              <div style={{ color: '#9097a5', fontSize: 11, textAlign: 'center', marginTop: 40 }}>
-                Try “Follow up with last week’s leads” or “Refund invoice INV-2084”.
+              <div style={{ textAlign: 'center', marginTop: 36 }}>
+                <div style={{ color: '#7b8392', fontSize: 11, marginBottom: 12 }}>
+                  Describe what you want done. Nexus plans it, runs it, and pauses for you when needed. Try one:
+                </div>
+                <div className="chip-row" style={{ justifyContent: 'center' }}>
+                  {examples.map((x) => (
+                    <button key={x} className="suggest-chip" onClick={() => startTask(x)}>
+                      ✦ &nbsp;{x}
+                    </button>
+                  ))}
+                </div>
               </div>
             ) : null}
             {task?.messages.map((m, i) => (
-              <Message key={i} user={m.role === 'user'} time={m.time}>
+              <Message key={i} user={m.role === 'user'} time={m.time} initials={me.initials}>
                 <Rich text={m.content} />
               </Message>
             ))}
@@ -183,13 +199,23 @@ export default function CommandCenter() {
                   </button>
                 </div>
               ) : null}
+              <div style={{ display: 'flex', gap: 14, marginTop: 12 }}>
+                <button className="link-btn" style={{ paddingLeft: 0 }} onClick={() => navigate('/activity?task=' + task.id)}>
+                  View audit trail <Icon name="arrow" size={10} />
+                </button>
+                <button className="link-btn" onClick={() => navigate('/tasks?q=' + encodeURIComponent(task.id))}>
+                  All tasks <Icon name="arrow" size={10} />
+                </button>
+              </div>
               {task.status === 'Failed' ? (
                 <div className="summary-box" style={{ background: '#fff5f4', borderColor: '#f6d5d1' }}>
                   <strong style={{ color: '#b42318' }}>This task failed</strong>
                   <p>See the chat for details. The failure was recorded in the audit log.</p>
-                  <button className="btn small" style={{ marginTop: 9 }} onClick={() => toast('Retry is coming soon.')}>
-                    Retry
-                  </button>
+                  {!task.workflowId ? (
+                    <button className="btn small" style={{ marginTop: 9 }} onClick={() => startTask(task.request)}>
+                      Retry as a new task
+                    </button>
+                  ) : null}
                 </div>
               ) : null}
             </>

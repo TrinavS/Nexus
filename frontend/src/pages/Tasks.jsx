@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import Icon from '../icons/Icon'
 import Badge from '../components/ui/Badge'
 import PageHeading from '../components/ui/PageHeading'
@@ -12,7 +13,8 @@ const statuses = ['All statuses', 'In Progress', 'Completed', 'Awaiting approval
 export default function Tasks() {
   const toast = useToast()
   const { openTask } = useDrawer()
-  const [search, setSearch] = useState('')
+  const [urlParams] = useSearchParams()
+  const [search, setSearch] = useState(urlParams.get('q') || '')
   const [filter, setFilter] = useState('All statuses')
 
   const params = new URLSearchParams()
@@ -78,7 +80,9 @@ export default function Tasks() {
               ) : filtered.length === 0 ? (
                 <tr>
                   <td colSpan={6} style={{ textAlign: 'center', padding: 36, color: '#9097a5' }}>
-                    No tasks match these filters. Try another search.
+                    {search || filter !== 'All statuses'
+                      ? 'No tasks match these filters. Try another search.'
+                      : 'No tasks yet. Start one from the Dashboard or the Command Center and it will show up here.'}
                   </td>
                 </tr>
               ) : (

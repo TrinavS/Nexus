@@ -1,12 +1,12 @@
 import { useNavigate } from 'react-router-dom'
 import Icon from '../icons/Icon'
 import Badge from './ui/Badge'
-import { useToast } from '../context/toast'
 import { useApi } from '../hooks/useApi'
+import { useStartTask } from '../hooks/useStartTask'
 
 export default function TaskDrawer({ task: ref, open, onClose }) {
   const navigate = useNavigate()
-  const toast = useToast()
+  const startTask = useStartTask()
   const { data: task, error } = useApi(ref ? `/api/tasks/${ref.id}` : null)
 
   if (!ref) {
@@ -103,9 +103,19 @@ export default function TaskDrawer({ task: ref, open, onClose }) {
           <button className="btn" onClick={() => navigate('/command?task=' + task.id)}>
             Open in Command Center
           </button>
-          <button className="btn" onClick={() => toast('Retry queued · Demo only')}>
-            <Icon name="refresh" /> Retry
+          <button className="btn" onClick={() => navigate('/activity?task=' + task.id)}>
+            Audit trail
           </button>
+          {['Failed', 'Rejected'].includes(task.status) && !task.workflowId ? (
+            <button
+              className="btn"
+              onClick={async () => {
+                if (await startTask(task.request)) onClose()
+              }}
+            >
+              <Icon name="refresh" /> Retry
+            </button>
+          ) : null}
         </div>
       </div>
     </aside>

@@ -16,7 +16,7 @@ GOOD_PLAN = {"title": "Greeting", "agent": "Sales Agent", "summary": "",
 
 def make_app(tmp):
     return create_app({"DATABASE_PATH": os.path.join(tmp, "t.db"), "OLLAMA_HOST": "http://127.0.0.1:9",
-                       "OLLAMA_TIMEOUT": 1, "STEP_DELAY": 0, "OLLAMA_WARMUP": False})
+                       "OLLAMA_TIMEOUT": 1, "STEP_DELAY": 0, "SEED_DEMO_DATA": True, "OLLAMA_WARMUP": False})
 
 
 class Base(unittest.TestCase):

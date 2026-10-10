@@ -1,4 +1,8 @@
-"""Demo data mirroring the original frontend/src/data/*.js files."""
+"""Seed data.
+
+Base data (agents, connectors, knowledge, the starter workflow) is workspace configuration and is always created.
+Demo activity (tasks, approvals, audit events) is only created when SEED_DEMO_DATA=1; tests rely on it.
+"""
 import json
 from datetime import datetime, timedelta
 
@@ -15,12 +19,16 @@ def _ago(minutes):
 
 
 AGENTS = [
-    # name, type, status, icon, color, last_active, tasks_count
-    ("Sales Agent", "Lead research & follow-up", "Active", "users", "", _ago(2), 1284),
-    ("Finance Agent", "Invoices & expense operations", "Active", "dollar", "green", _ago(18), 846),
-    ("Procurement Agent", "Vendor sourcing & purchasing", "Idle", "file", "orange", _at(1, 16, 32), 392),
-    ("Scheduling Agent", "Calendar & meeting coordination", "Active", "calendar", "blue", _ago(6), 2106),
+    # name, type, icon, color
+    ("Sales Agent", "Lead research & follow-up", "users", ""),
+    ("Finance Agent", "Invoices & expense operations", "dollar", "green"),
+    ("Procurement Agent", "Vendor sourcing & purchasing", "file", "orange"),
+    ("Scheduling Agent", "Calendar & meeting coordination", "calendar", "blue"),
 ]
+
+# Only used with demo data: pretend these agents have history.
+DEMO_AGENT_STATS = {"Sales Agent": (1284, _ago(2)), "Finance Agent": (846, _ago(18)),
+                    "Procurement Agent": (392, _at(1, 16, 32)), "Scheduling Agent": (2106, _ago(6))}
 
 TASKS = [
     # id, name, agent, created_by, status, started
@@ -99,18 +107,18 @@ AUDIT = [
 ]
 
 INTEGRATIONS = [
-    # name, description, brand, icon, status, connected
-    ("Google Calendar", "Coordinate team schedules and create events.", "google", "calendar", "Connected · Demo state", 1),
-    ("Email", "Draft and organize business email safely.", "", "mail", "Not connected", 0),
-    ("Slack", "Send updates to your team channels.", "slack", "users", "Not connected", 0),
-    ("CRM", "Read and update customer records.", "", "chart", "Connected · Demo state", 1),
-    ("Stripe Test Mode", "Review invoices and prepare refunds in test mode.", "stripe", "dollar", "Test mode · Demo state", 1),
+    # name, description, brand, icon, status, connected, used_by
+    ("CRM", "Read customer and lead records.", "", "chart", "Demo connector · always on", 1, "Sales Agent, Workflows"),
+    ("Email", "Draft and send business email.", "", "mail", "Demo outbox · nothing is really sent", 1, "Sales Agent, Workflows"),
+    ("Stripe Test Mode", "Look up invoices and issue refunds in test mode.", "stripe", "dollar", "Test mode · demo connector", 1, "Finance Agent"),
+    ("Google Calendar", "Create events on the team calendar.", "google", "calendar", "Demo calendar · always on", 1, "Scheduling Agent"),
+    ("Slack", "Send updates to your team channels.", "slack", "users", "Coming soon", 0, ""),
 ]
 
 KNOWLEDGE = [
-    ("Sales playbook", "Approved · Updated Oct 8", "Lead qualification, tone, and follow-up guidelines", "book"),
-    ("Refund & returns policy", "Approved · Updated Oct 4", "Eligibility, thresholds, and escalation rules", "shield"),
-    ("Brand voice guide", "Approved · Updated Sep 28", "How Nexus drafts clear, helpful customer messages", "file"),
+    ("Sales playbook", "Approved · Built-in", "Lead qualification, tone, and follow-up guidelines", "book"),
+    ("Refund & returns policy", "Approved · Built-in", "Eligibility, thresholds, and escalation rules", "shield"),
+    ("Brand voice guide", "Approved · Built-in", "How Nexus drafts clear, helpful customer messages", "file"),
 ]
 
 MESSAGES = {
@@ -145,17 +153,23 @@ KNOWLEDGE_CONTENT = {
     ),
 }
 
-# Baselines for the dashboard tiles that aren't derived from live rows.
-METRICS = {"tasks_completed_month": 2847, "time_saved_hours": 186}
+def seed_if_empty(db, demo=False):
+    if not db.execute("SELECT COUNT(*) FROM agents").fetchone()[0]:
+        db.executemany("INSERT INTO agents (name, type, icon, color, last_active, tasks_count) VALUES (?,?,?,?,'',0)", AGENTS)
+        db.executemany(
+            "INSERT INTO integrations (name, description, brand, icon, status, connected, used_by) VALUES (?,?,?,?,?,?,?)", INTEGRATIONS
+        )
+        db.executemany(
+            "INSERT INTO knowledge_sources (name, status, description, icon, content) VALUES (?,?,?,?,?)",
+            [(n, s, d, i, KNOWLEDGE_CONTENT[n]) for n, s, d, i in KNOWLEDGE],
+        )
+    if demo and not db.execute("SELECT COUNT(*) FROM tasks").fetchone()[0]:
+        _seed_demo_activity(db)
 
 
-def seed_if_empty(db):
-    if db.execute("SELECT COUNT(*) FROM agents").fetchone()[0]:
-        return
-
-    db.executemany(
-        "INSERT INTO agents (name, type, status, icon, color, last_active, tasks_count) VALUES (?,?,?,?,?,?,?)", AGENTS
-    )
+def _seed_demo_activity(db):
+    for name, (count, last) in DEMO_AGENT_STATS.items():
+        db.execute("UPDATE agents SET tasks_count = ?, last_active = ? WHERE name = ?", (count, last, name))
     agent_ids = {r["name"]: r["id"] for r in db.execute("SELECT id, name FROM agents")}
 
     for tid, name, agent, by, status, started in TASKS:
@@ -185,11 +199,6 @@ def seed_if_empty(db):
     db.executemany(
         "INSERT INTO audit_log (ts, actor, agent, action, target, result, detail, icon, task_id, category) VALUES (?,?,?,?,?,?,?,?,?,?)", AUDIT
     )
-    db.executemany(
-        "INSERT INTO integrations (name, description, brand, icon, status, connected) VALUES (?,?,?,?,?,?)", INTEGRATIONS
-    )
-    db.executemany("INSERT INTO knowledge_sources (name, status, description, icon) VALUES (?,?,?,?)", KNOWLEDGE)
-    db.executemany("INSERT INTO metrics (key, value) VALUES (?,?)", METRICS.items())
 
 
 def backfill_knowledge(db):
@@ -217,5 +226,5 @@ def backfill_workflows(db):
     db.execute(
         "INSERT INTO workflows (id, name, description, status, agent, nodes_json, updated_by, updated_at) VALUES (?,?,?,?,?,?,?,?)",
         ("WF-1", "Inbound lead qualification", "Qualify inbound inquiries and route large discounts to a manager.", "Draft",
-         "Sales Agent", json.dumps(WORKFLOW_NODES), "Sarah Chen", _at(0, 10, 14)),
+         "Sales Agent", json.dumps(WORKFLOW_NODES), "Starter template", _ago(0)),
     )

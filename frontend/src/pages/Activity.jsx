@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import Icon from '../icons/Icon'
 import Badge from '../components/ui/Badge'
 import PageHeading from '../components/ui/PageHeading'
@@ -40,7 +41,8 @@ export default function Activity() {
   const [search, setSearch] = useState('')
   const [f, setF] = useState({ agent: '', actor: '', category: '', since: '7d', result: '' })
   const [limit, setLimit] = useState(PAGE)
-  const [picked, setPicked] = useState(null)
+  const [params] = useSearchParams()
+  const [picked, setPicked] = useState(params.get('task'))
   const set = (key) => (value) => {
     setF((prev) => ({ ...prev, [key]: value }))
     setLimit(PAGE)
@@ -136,7 +138,9 @@ export default function Activity() {
                 {!loading && !error && rows.length === 0 && (
                   <tr>
                     <td colSpan={5} style={{ textAlign: 'center', padding: 36, color: '#9097a5' }}>
-                      No events match these filters.
+                      {total === 0 && !search && Object.values(f).every((v) => !v || v === '7d')
+                        ? 'No activity yet. Every step an agent takes and every decision a person makes will be recorded here.'
+                        : 'No events match these filters.'}
                     </td>
                   </tr>
                 )}
@@ -176,9 +180,14 @@ export default function Activity() {
           <div className="section-heading">
             <div>
               <h2>Execution trace</h2>
-              <p>{traceId ? `Task ${traceId} · ${traceTask?.name ?? '…'}` : 'No task selected'}</p>
+              <p>{traceId ? `Task ${traceId} · ${traceTask?.name ?? '…'}` : 'Nothing to trace yet'}</p>
             </div>
           </div>
+          {!traceId ? (
+            <div style={{ fontSize: 10, color: '#9097a5', lineHeight: 1.5 }}>
+              Run a task, then click any event in the log to follow that task step by step.
+            </div>
+          ) : null}
           {traceEvents.map((e) => (
             <div className="audit-event" key={e.id}>
               <span className="event-marker">

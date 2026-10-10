@@ -32,9 +32,7 @@ export default function Agents() {
       <div className="card info-panel" style={{ marginTop: 14 }}>
         <h3>Designed for people to stay in control</h3>
         <p>
-          Agents show their plan, use only configured tools, and request approval for sensitive actions. This prototype uses
-          illustrative, non-connected data.
-        </p>
+          Agents show their plan, use only the connectors listed on the Integrations page, and request approval for sensitive actions. Their numbers come from the tasks they have actually run.</p>
       </div>
     </>
   )

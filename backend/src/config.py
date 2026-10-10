@@ -29,6 +29,9 @@ class Config:
     OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
     OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:7b")
 
+    # Create demo tasks/approvals/audit events on first run (workspace config is always created)
+    SEED_DEMO_DATA = os.getenv("SEED_DEMO_DATA", "0") == "1"
+
     # Task execution
     STEP_DELAY = float(os.getenv("STEP_DELAY", "0.8"))  # seconds between steps so progress is visible in the UI
     OLLAMA_TIMEOUT = int(os.getenv("OLLAMA_TIMEOUT", "120"))

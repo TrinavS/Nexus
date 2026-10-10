@@ -30,8 +30,8 @@ def list_tasks():
         sql += " AND t.status = ?"
         args.append(status)
     if q := request.args.get("q", "").strip():
-        sql += " AND (t.name LIKE ? OR a.name LIKE ? OR t.created_by LIKE ?)"
-        args += [f"%{q}%"] * 3
+        sql += " AND (t.name LIKE ? OR a.name LIKE ? OR t.created_by LIKE ? OR t.id LIKE ?)"
+        args += [f"%{q}%"] * 4
     sql += " ORDER BY t.started_at DESC"
     if limit := request.args.get("limit", type=int):
         sql += " LIMIT ?"
@@ -51,6 +51,7 @@ def get_task(task_id):
     return {
         **serialize_task(row),
         "request": row["request"],
+        "workflowId": row["workflow_id"],
         "output": row["output"],
         "messages": [{"role": m["role"], "content": m["content"], "time": clock_label(m["created_at"])} for m in messages],
         "steps": [
