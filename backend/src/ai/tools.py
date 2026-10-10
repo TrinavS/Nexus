@@ -7,7 +7,9 @@ import random
 import re
 from dataclasses import dataclass
 
-from .. import crm, marketing
+from datetime import datetime, timedelta
+
+from .. import crm, marketing, webinars
 from . import llm
 from .ollama import OllamaError
 
@@ -221,6 +223,20 @@ def create_campaign_draft(args, ctx, db):
     campaign_id = marketing.create(db, name, goal, steps, marketing.default_audience(), "Sales Agent")
     ctx["campaign_id"] = campaign_id
     return f"Draft “{name}” created with {len(steps)} emails ({by}). Review it and launch it on the Marketing page; launching needs a manager’s approval."
+
+
+@tool("create_webinar_draft", "calendar", "Draft a webinar (title, description, agenda) a week from now. Only a draft: a person publishes it. args: query (the topic), title")
+def create_webinar_draft(args, ctx, db):
+    topic = str(args.get("query") or args.get("message") or "").strip()[:200]
+    if not topic:
+        raise ValueError("Say what the webinar should be about.")
+    title = str(args.get("title") or topic).strip()[:120]
+    description, agenda, by = webinars.draft_copy(db, topic)
+    start = (datetime.now() + timedelta(days=7)).replace(hour=10, minute=0, second=0, microsecond=0)
+    wid = webinars.create(db, {"title": title, "description": description, "agenda": agenda, "startAt": start.isoformat(),
+                               "durationMin": 45, "capacity": min(100, webinars.attendee_cap(db))}, "Sales Agent")
+    ctx["webinar_id"] = wid
+    return f"Draft “{title}” created for {start.strftime('%b')} {start.day} at 10:00 AM ({by}). Review the details and publish it on the Webinars page."
 
 
 @tool("respond", "spark", "Reply to greetings and small talk, or politely decline anything outside Nexus's scope. args: message")

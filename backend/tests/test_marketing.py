@@ -10,7 +10,7 @@ from backend.src import billing
 from backend.src.db import get_db
 
 CFG = {"OLLAMA_HOST": "http://127.0.0.1:9", "OLLAMA_TIMEOUT": 1, "STEP_DELAY": 0, "OLLAMA_WARMUP": False,
-       "BILLING_ENFORCE": False, "MARKETING_SIMULATE_ENGAGEMENT": False}
+       "BILLING_ENFORCE": False, "MARKETING_SIMULATE_ENGAGEMENT": False, "PUBLIC_RATE_LIMIT_PER_MIN": 1000}
 
 
 class MktBase(unittest.TestCase):
@@ -272,7 +272,7 @@ class Limits(MktBase):
             c = self.make(3)                                                              # 5 contacts x 3 emails = 15
             r = self.post(f"/api/marketing/campaigns/{c['id']}/launch")
             self.assertEqual(r.status_code, 402)
-            self.assertIn("15 marketing emails", r.get_json()["error"])
+            self.assertIn("15 emails", r.get_json()["error"])
             self.assertIn("Upgrade", r.get_json()["error"])
             one = self.make(1)                                                            # 5 emails fits
             self.launch_and_approve(one)

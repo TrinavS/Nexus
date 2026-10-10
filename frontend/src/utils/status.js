@@ -1,6 +1,10 @@
 export function statusClass(status) {
   const x = status.toLowerCase()
-  if (x.includes('complete') || x === 'paid') return 'complete'
+  if (x.includes('complete') || x === 'paid' || x === 'attended') return 'complete'
+  if (x.includes('live')) return 'running'
+  if (x === 'scheduled' || x === 'registered') return 'progress'
+  if (x.includes('no-show') || x.includes('no show')) return 'failed'
+  if (x.includes('waitlist')) return 'pending'
   if (x.includes('past due')) return 'failed'
   if (x.includes('trial')) return 'progress'
   if (x.includes('approved')) return 'approved'

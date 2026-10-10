@@ -13,6 +13,9 @@ import Crm from './pages/Crm'
 import Billing from './pages/Billing'
 import Marketing from './pages/Marketing'
 import CampaignDetail from './pages/CampaignDetail'
+import Webinars from './pages/Webinars'
+import WebinarDetail from './pages/WebinarDetail'
+import WebinarRegister from './pages/WebinarRegister'
 import Settings from './pages/Settings'
 import Login from './pages/Login'
 
@@ -20,6 +23,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/w/:slug" element={<WebinarRegister />} />
       <Route element={<AppShell />}>
         <Route path="/" element={<Dashboard />} />
         <Route path="/command" element={<CommandCenter />} />
@@ -30,6 +34,8 @@ export default function App() {
         <Route path="/crm" element={<Crm />} />
         <Route path="/marketing" element={<Marketing />} />
         <Route path="/marketing/:id" element={<CampaignDetail />} />
+        <Route path="/webinars" element={<Webinars />} />
+        <Route path="/webinars/:id" element={<WebinarDetail />} />
         <Route path="/knowledge" element={<Knowledge />} />
         <Route path="/activity" element={<Activity />} />
         <Route path="/integrations" element={<Integrations />} />

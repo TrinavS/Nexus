@@ -167,11 +167,13 @@ def _execute(db, app, task_id, start):
         time.sleep(app.config["STEP_DELAY"])
 
         try:
-            result = _tool(s["tool"]).fn(s["args"], ctx, db)
+            with app.app_context():
+                result = _tool(s["tool"]).fn(s["args"], ctx, db)
         except Exception as e:
-            db.execute("UPDATE task_steps SET state = 'failed', detail = ?, at = ? WHERE id = ?", (str(e), now_iso(), row["id"]))
+            message = getattr(e, "description", None) or str(e)   # an HTTPException's `str` includes "402 Payment Required:"
+            db.execute("UPDATE task_steps SET state = 'failed', detail = ?, at = ? WHERE id = ?", (message, now_iso(), row["id"]))
             _save_ctx(db, task_id, ctx)
-            return _fail(db, task_id, f"“{s['name']}” failed: {e}")
+            return _fail(db, task_id, f"“{s['name']}” failed: {message}")
 
         db.execute("UPDATE task_steps SET state = 'done', detail = ?, at = ? WHERE id = ?", (result, now_iso(), row["id"]))
         _audit(db, task_id, agent, agent, s["name"], task["name"], "Success", result, _tool(s["tool"]).icon, audit.tool_category(s["tool"]))

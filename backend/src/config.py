@@ -40,6 +40,11 @@ class Config:
     # Opens/clicks/unsubscribes on marketing emails are simulated; turn off for predictable numbers
     MARKETING_SIMULATE_ENGAGEMENT = os.getenv("MARKETING_SIMULATE_ENGAGEMENT", "1") == "1"
 
+    # Where the public registration pages live (used in emails and invitations)
+    PUBLIC_URL = os.getenv("PUBLIC_URL", "http://localhost:5173")
+    WEBINAR_SIMULATE = os.getenv("WEBINAR_SIMULATE", "1") == "1"   # test clock + simulated attendance; off in production
+    PUBLIC_RATE_LIMIT_PER_MIN = int(os.getenv("PUBLIC_RATE_LIMIT_PER_MIN", "20"))
+
     # Task execution
     STEP_DELAY = float(os.getenv("STEP_DELAY", "0.8"))  # seconds between steps so progress is visible in the UI
     OLLAMA_TIMEOUT = int(os.getenv("OLLAMA_TIMEOUT", "120"))

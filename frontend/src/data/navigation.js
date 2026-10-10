@@ -7,6 +7,7 @@ export const pages = [
   { id: 'approvals', label: 'Approvals', icon: 'check', path: '/approvals' },
   { id: 'crm', label: 'CRM', icon: 'users', group: 'MANAGE', path: '/crm' },
   { id: 'marketing', label: 'Marketing', icon: 'mail', path: '/marketing' },
+  { id: 'webinars', label: 'Webinars', icon: 'calendar', path: '/webinars' },
   { id: 'knowledge', label: 'Knowledge Base', icon: 'book', path: '/knowledge' },
   { id: 'activity', label: 'Activity Logs', icon: 'activity', path: '/activity' },
   { id: 'integrations', label: 'Integrations', icon: 'plug', path: '/integrations' },

@@ -14,7 +14,7 @@ DEFAULT_POLICY = {"refund_review_threshold": 1000, "refund_high_risk_threshold":
 CHAT_TOOLS = {"respond", "answer_question"}
 
 AGENT_TOOLS = {
-    "Sales Agent": {"search_leads", "draft_emails", "send_emails", "send_discount_offer", "create_campaign_draft"} | CHAT_TOOLS,
+    "Sales Agent": {"search_leads", "draft_emails", "send_emails", "send_discount_offer", "create_campaign_draft", "create_webinar_draft"} | CHAT_TOOLS,
     "Finance Agent": {"get_invoice", "issue_refund", "create_invoice", "summarize_approvals"} | CHAT_TOOLS,
     "Procurement Agent": {"search_vendors"} | CHAT_TOOLS,
     "Scheduling Agent": {"create_event"} | CHAT_TOOLS,

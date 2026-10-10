@@ -19,7 +19,7 @@ class TaskFlow(unittest.TestCase):
             "DATABASE_PATH": os.path.join(self.dir.name, "t.db"),
             "OLLAMA_HOST": "http://127.0.0.1:9",  # nothing listens here -> fallback planner
             "OLLAMA_TIMEOUT": 1,
-            "STEP_DELAY": 0, "BILLING_ENFORCE": False, "MARKETING_SIMULATE_ENGAGEMENT": False, "SEED_DEMO_DATA": True,
+            "STEP_DELAY": 0, "BILLING_ENFORCE": False, "MARKETING_SIMULATE_ENGAGEMENT": False, "PUBLIC_RATE_LIMIT_PER_MIN": 1000, "SEED_DEMO_DATA": True,
         })
         self.c = self.app.test_client()
 

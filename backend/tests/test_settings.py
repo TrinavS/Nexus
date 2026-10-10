@@ -8,7 +8,7 @@ import unittest
 from backend.app import create_app
 
 CFG = {"OLLAMA_HOST": "http://127.0.0.1:9", "OLLAMA_TIMEOUT": 1, "STEP_DELAY": 0, "OLLAMA_WARMUP": False,
-       "BILLING_ENFORCE": False, "MARKETING_SIMULATE_ENGAGEMENT": False}
+       "BILLING_ENFORCE": False, "MARKETING_SIMULATE_ENGAGEMENT": False, "PUBLIC_RATE_LIMIT_PER_MIN": 1000}
 
 
 class Base(unittest.TestCase):

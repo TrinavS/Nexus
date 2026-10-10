@@ -187,6 +187,52 @@ CREATE TABLE IF NOT EXISTS settings (
     value TEXT NOT NULL                           -- JSON
 );
 
+CREATE TABLE IF NOT EXISTS webinars (
+    id           INTEGER PRIMARY KEY,
+    slug         TEXT NOT NULL UNIQUE,                 -- the public registration link is /w/<slug>
+    title        TEXT NOT NULL,
+    description  TEXT NOT NULL DEFAULT '',
+    agenda       TEXT NOT NULL DEFAULT '',
+    host         TEXT NOT NULL DEFAULT '',
+    start_at     TEXT NOT NULL,
+    duration_min INTEGER NOT NULL DEFAULT 45,
+    capacity     INTEGER NOT NULL,
+    status       TEXT NOT NULL DEFAULT 'draft',        -- draft | scheduled | live | completed | cancelled
+    created_by   TEXT NOT NULL,
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL,
+    published_at TEXT,
+    started_at   TEXT,
+    ended_at     TEXT
+);
+
+CREATE TABLE IF NOT EXISTS webinar_registrants (
+    id           INTEGER PRIMARY KEY,
+    webinar_id   INTEGER NOT NULL REFERENCES webinars(id) ON DELETE CASCADE,
+    contact_id   INTEGER REFERENCES contacts(id) ON DELETE SET NULL,
+    name         TEXT NOT NULL,
+    email        TEXT NOT NULL,
+    company      TEXT NOT NULL DEFAULT '',
+    status       TEXT NOT NULL DEFAULT 'registered',   -- registered | waitlisted | attended | no_show | cancelled
+    source       TEXT NOT NULL DEFAULT 'Registration page',
+    question     TEXT NOT NULL DEFAULT '',
+    registered_at TEXT NOT NULL,
+    attended_at  TEXT,
+    minutes_attended INTEGER,
+    UNIQUE (webinar_id, email COLLATE NOCASE)
+);
+
+CREATE TABLE IF NOT EXISTS webinar_emails (
+    id           INTEGER PRIMARY KEY,
+    webinar_id   INTEGER NOT NULL REFERENCES webinars(id) ON DELETE CASCADE,
+    registrant_id INTEGER REFERENCES webinar_registrants(id) ON DELETE CASCADE,
+    kind         TEXT NOT NULL,                        -- confirmation | waitlist | promoted | reminder_1d | reminder_1h | thanks | missed | cancelled
+    subject      TEXT NOT NULL,
+    body         TEXT NOT NULL,
+    sent_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_webinar_emails ON webinar_emails(webinar_id, registrant_id, kind);
+
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL

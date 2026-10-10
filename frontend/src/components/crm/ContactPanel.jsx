@@ -8,7 +8,7 @@ import { useApi } from '../../hooks/useApi'
 import StageTag from './StageTag'
 import { initials, money } from './crmFormat'
 
-const KIND_ICON = { note: 'file', email: 'mail', inquiry: 'spark', stage: 'arrow', created: 'plus' }
+const KIND_ICON = { note: 'file', email: 'mail', inquiry: 'spark', stage: 'arrow', created: 'plus', webinar: 'calendar' }
 const changed = () => window.dispatchEvent(new Event('nexus:changed'))
 
 export default function ContactPanel({ id, stages, onClose }) {
