@@ -33,7 +33,7 @@ function Message({ user, children, time }) {
   )
 }
 
-function Timeline({ steps }) {
+function Timeline({ steps, awaiting }) {
   return (
     <div className="timeline">
       {steps.map((s, i) => {
@@ -44,7 +44,7 @@ function Timeline({ steps }) {
             <div className="step-text">
               <div className="step-name">{s.name}</div>
               <div className="step-detail">{s.detail}</div>
-              {s.name === 'Human approval' && s.state === 'live' ? <div className="step-state">Needs your review</div> : null}
+              {awaiting && s.state === 'live' ? <div className="step-state">Needs your review</div> : null}
             </div>
             <span className="step-time">{s.state === 'skipped' ? 'Skipped' : s.state === 'failed' ? 'Failed' : s.time}</span>
           </div>
@@ -171,7 +171,7 @@ export default function CommandCenter() {
                   {doneSteps} of {task.steps.length} steps
                 </span>
               </div>
-              {task.steps.length === 0 ? <div style={{ color: '#9097a5', fontSize: 10 }}>Planning…</div> : <Timeline steps={task.steps} />}
+              {task.steps.length === 0 ? <div style={{ color: '#9097a5', fontSize: 10 }}>Planning…</div> : <Timeline steps={task.steps} awaiting={awaiting} />}
               {awaiting ? (
                 <div className="summary-box">
                   <strong>

@@ -26,7 +26,8 @@ CREATE TABLE IF NOT EXISTS tasks (
     request     TEXT NOT NULL DEFAULT '',        -- the user's original text
     plan_json   TEXT,                            -- validated plan (agent, steps, args)
     ctx_json    TEXT,                            -- data passed between steps; lets a task resume after approval
-    output      TEXT NOT NULL DEFAULT ''
+    output      TEXT NOT NULL DEFAULT '',
+    workflow_id TEXT                             -- set when the task is a run of a workflow
 );
 
 CREATE TABLE IF NOT EXISTS task_messages (
@@ -106,6 +107,17 @@ CREATE TABLE IF NOT EXISTS knowledge_sources (
     content     TEXT NOT NULL DEFAULT ''          -- the approved text agents may answer from
 );
 
+CREATE TABLE IF NOT EXISTS workflows (
+    id          TEXT PRIMARY KEY,
+    name        TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    status      TEXT NOT NULL DEFAULT 'Draft',
+    agent       TEXT NOT NULL DEFAULT 'Sales Agent',   -- which agent card a run is attributed to
+    nodes_json  TEXT NOT NULL,
+    updated_by  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS metrics (
     key   TEXT PRIMARY KEY,
     value REAL NOT NULL
@@ -118,6 +130,7 @@ MIGRATIONS = [
     ("audit_log", "task_id", "TEXT"),
     ("audit_log", "category", "TEXT NOT NULL DEFAULT 'system'"),
     ("knowledge_sources", "content", "TEXT NOT NULL DEFAULT ''"),
+    ("tasks", "workflow_id", "TEXT"),
 ]
 
 
@@ -150,7 +163,7 @@ def close_db(_exc=None):
 
 def init_db(app):
     """Create tables and seed demo data on first run."""
-    from .seed import backfill_knowledge, seed_if_empty
+    from .seed import backfill_knowledge, backfill_workflows, seed_if_empty
 
     path = Path(app.config["DATABASE_PATH"])
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -162,4 +175,5 @@ def init_db(app):
         db.executescript(SCHEMA)
         seed_if_empty(db)
         backfill_knowledge(db)
+        backfill_workflows(db)
         db.commit()

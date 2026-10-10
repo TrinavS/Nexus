@@ -9,13 +9,15 @@ import time
 
 from .. import audit
 from ..db import connect
-from ..security.permissions import AGENT_TOOLS, CHAT_TOOLS, check
+from ..security.permissions import AGENT_TOOLS, CHAT_TOOLS, GATE_TOOLS, check
 from ..timefmt import now_iso
 from .planner import make_plan
+from ..workflows.tools import WF_TOOLS
 from .tools import TOOLS
 
 
 def start_task(app, task_id):
+    """Plan (unless the task already has a plan, e.g. a workflow run) and execute."""
     _spawn(app, task_id, "plan")
 
 
@@ -32,7 +34,8 @@ def _run(app, task_id, mode, approved=True, decided_by=""):
     db = connect(app.config["DATABASE_PATH"])
     try:
         if mode == "plan":
-            _plan(db, app, task_id)
+            if _task(db, task_id)["plan_json"] is None:
+                _plan(db, app, task_id)
             _execute(db, app, task_id, 0)
         else:
             _resume(db, app, task_id, approved, decided_by)
@@ -49,6 +52,10 @@ def _agent_of(task):
     if task["plan_json"]:
         return json.loads(task["plan_json"])["agent"]
     return task["agent_name"] or "Nexus Agent"
+
+
+def _tool(name):
+    return TOOLS.get(name) or WF_TOOLS[name]
 
 
 def _task(db, task_id):
@@ -90,23 +97,31 @@ def _save_ctx(db, task_id, ctx):
 def _plan(db, app, task_id):
     task = _task(db, task_id)
     plan, source = make_plan(task["request"])
+    install_plan(db, task_id, plan, source)
+
+
+def install_plan(db, task_id, plan, source, ctx=None, intro=None):
+    """Store a validated plan on the task and lay out its steps (also used by the workflow engine)."""
     agent = plan["agent"]
     row = db.execute("SELECT id FROM agents WHERE name = ?", (agent,)).fetchone()
     agent_id = row["id"] if row else None  # Nexus Agent is general-purpose and has no card on the Agents page
 
     db.execute("UPDATE tasks SET agent_id = ?, name = ?, plan_json = ?, ctx_json = ?, updated_at = ? WHERE id = ?",
-               (agent_id, plan["title"], json.dumps(plan), json.dumps({"approved": []}), now_iso(), task_id))
+               (agent_id, plan["title"], json.dumps(plan), json.dumps(ctx or {"approved": []}), now_iso(), task_id))
     for i, s in enumerate(plan["steps"]):
         db.execute("INSERT INTO task_steps (task_id, position, plan_index, state, name, detail) VALUES (?,?,?,?,?,?)",
                    (task_id, i, i, "pending", s["name"], s["detail"]))
     db.commit()
 
-    if not _chat_only(plan):
+    n = len(plan["steps"])
+    if intro:
+        _say(db, task_id, intro)
+    elif not _chat_only(plan):
         steps = "\n".join(f"{i}. {s['name']}" for i, s in enumerate(plan["steps"], 1))
-        _say(db, task_id, f"I’ve assigned this to the **{agent}** and planned {len(plan['steps'])} "
-                          f"step{'s' if len(plan['steps']) != 1 else ''}:\n{steps}\nSensitive actions will pause for your approval.")
-    _audit(db, task_id, agent, agent, "Plan created", plan["title"], "Success", f"{len(plan['steps'])} step{'s' if len(plan['steps']) != 1 else ''} · planned by {source}", "spark")
-    for note in plan["notes"]:
+        _say(db, task_id, f"I’ve assigned this to the **{agent}** and planned {n} "
+                          f"step{'s' if n != 1 else ''}:\n{steps}\nSensitive actions will pause for your approval.")
+    _audit(db, task_id, agent, agent, "Plan created", plan["title"], "Success", f"{n} step{'s' if n != 1 else ''} · planned by {source}", "spark")
+    for note in plan.get("notes", []):
         _audit(db, task_id, "Policy", agent, "Plan adjusted", plan["title"], "Review", note, "shield")
 
 
@@ -122,10 +137,15 @@ def _execute(db, app, task_id, start):
     ctx.setdefault("approved", [])
     steps = plan["steps"]
 
+    # Workflow runs use the fixed workflow building blocks; everything else is limited to the agent's own tools.
+    allowed = set(WF_TOOLS) if plan.get("workflow_id") else AGENT_TOOLS[agent]
+
     for i in range(start, len(steps)):
         s = steps[i]
+        if i in ctx.get("skipped", []):
+            continue
 
-        if s["tool"] not in AGENT_TOOLS[agent]:
+        if s["tool"] not in allowed:
             return _fail(db, task_id, f"{agent} is not allowed to use {s['tool']}.")
 
         if i not in ctx["approved"]:
@@ -139,14 +159,20 @@ def _execute(db, app, task_id, start):
         time.sleep(app.config["STEP_DELAY"])
 
         try:
-            result = TOOLS[s["tool"]].fn(s["args"], ctx, db)
+            result = _tool(s["tool"]).fn(s["args"], ctx, db)
         except Exception as e:
             db.execute("UPDATE task_steps SET state = 'failed', detail = ?, at = ? WHERE id = ?", (str(e), now_iso(), row["id"]))
             _save_ctx(db, task_id, ctx)
             return _fail(db, task_id, f"“{s['name']}” failed: {e}")
 
         db.execute("UPDATE task_steps SET state = 'done', detail = ?, at = ? WHERE id = ?", (result, now_iso(), row["id"]))
-        _audit(db, task_id, agent, agent, s["name"], task["name"], "Success", result, TOOLS[s["tool"]].icon, audit.tool_category(s["tool"]))
+        _audit(db, task_id, agent, agent, s["name"], task["name"], "Success", result, _tool(s["tool"]).icon, audit.tool_category(s["tool"]))
+
+        # A condition step can skip the next N steps; the skip is remembered so a resumed run honours it.
+        for j in range(i + 1, min(i + 1 + ctx.pop("skip_next", 0), len(steps))):
+            ctx.setdefault("skipped", []).append(j)
+            db.execute("UPDATE task_steps SET state = 'skipped', detail = 'Skipped · condition not met' WHERE task_id = ? AND plan_index = ?",
+                       (task_id, j))
         _save_ctx(db, task_id, ctx)
 
     _finish(db, task_id, agent, plan)
@@ -154,10 +180,13 @@ def _execute(db, app, task_id, start):
 
 def _request_approval(db, task, index, step, decision, ctx):
     tid, agent = task["id"], _agent_of(task)
-    row = db.execute("SELECT position FROM task_steps WHERE task_id = ? AND plan_index = ?", (tid, index)).fetchone()
-    db.execute("UPDATE task_steps SET position = position + 1 WHERE task_id = ? AND position >= ?", (tid, row["position"]))
-    db.execute("INSERT INTO task_steps (task_id, position, plan_index, state, name, detail) VALUES (?,?,?,?,?,?)",
-               (tid, row["position"], None, "live", "Human approval", decision.reason))
+    if step["tool"] in GATE_TOOLS:  # the step is the approval point itself: pause it in place
+        db.execute("UPDATE task_steps SET state = 'live', detail = ? WHERE task_id = ? AND plan_index = ?", (decision.reason, tid, index))
+    else:
+        row = db.execute("SELECT position FROM task_steps WHERE task_id = ? AND plan_index = ?", (tid, index)).fetchone()
+        db.execute("UPDATE task_steps SET position = position + 1 WHERE task_id = ? AND position >= ?", (tid, row["position"]))
+        db.execute("INSERT INTO task_steps (task_id, position, plan_index, state, name, detail) VALUES (?,?,?,?,?,?)",
+                   (tid, row["position"], None, "live", "Human approval", decision.reason))
 
     number = (db.execute("SELECT MAX(CAST(SUBSTR(id, 5) AS INTEGER)) FROM approvals").fetchone()[0] or 1047) + 1
     person = task["created_by"]
@@ -181,10 +210,14 @@ def _resume(db, app, task_id, approved, decided_by):
     if index is None:
         return
     verdict = "Approved" if approved else "Rejected"
+    ctx["decided_by"] = decided_by
     db.execute("UPDATE task_steps SET state = 'done', detail = ?, at = ? WHERE task_id = ? AND plan_index IS NULL AND state = 'live'",
                (f"{verdict} by {decided_by}", now_iso(), task_id))
 
     if not approved:
+        # a gate step (workflow approval node) is itself the live step
+        db.execute("UPDATE task_steps SET state = 'failed', detail = ?, at = ? WHERE task_id = ? AND plan_index = ? AND state = 'live'",
+                   (f"Rejected by {decided_by}", now_iso(), task_id, index))
         db.execute("UPDATE task_steps SET state = 'skipped', detail = 'Skipped · request rejected' WHERE task_id = ? AND state = 'pending'", (task_id,))
         _save_ctx(db, task_id, ctx)
         _status(db, task_id, "Rejected")

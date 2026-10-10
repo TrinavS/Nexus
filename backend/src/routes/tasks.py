@@ -3,6 +3,7 @@ from flask import Blueprint, abort, current_app, request
 from .. import audit
 from ..ai.agent import start_task
 from ..db import get_db
+from ..ids import next_task_id
 from ..timefmt import clock_label, clock_seconds, day_label, now_iso
 
 tasks_bp = Blueprint("tasks", __name__, url_prefix="/api/tasks")
@@ -73,8 +74,7 @@ def create_task():
         abort(400, "Keep the task under 1,000 characters.")
 
     db = get_db()
-    number = (db.execute("SELECT MAX(CAST(SUBSTR(id, 5) AS INTEGER)) FROM tasks").fetchone()[0] or 2041) + 1
-    task_id, now = f"NXS-{number}", now_iso()
+    task_id, now = next_task_id(db), now_iso()
     db.execute(
         "INSERT INTO tasks (id, name, agent_id, created_by, status, started_at, updated_at, request) VALUES (?,?,?,?,?,?,?,?)",
         (task_id, text if len(text) <= 80 else text[:77] + "…", None, current_app.config["CURRENT_USER"], "In Progress", now, now, text),

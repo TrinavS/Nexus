@@ -22,6 +22,10 @@ AGENT_TOOLS = {
 }
 
 
+# Tools that are themselves the approval point: the step pauses in place instead of adding a "Human approval" step.
+GATE_TOOLS = {"manager_review"}
+
+
 @dataclass
 class Decision:
     risk: str          # Low | Medium | High
@@ -71,6 +75,27 @@ def check(tool, args, ctx):
                 f"Send a discounted offer to <strong>{account}</strong> at {pct:g}% below list price.",
                 f"{pct:g}% off",
                 f"Discount exceeds the configured {DISCOUNT_LIMIT_PCT}% limit.",
+            )
+
+    if tool in ("manager_review", "send_reply"):
+        facts = ctx.get("facts", {})
+        pct = facts.get("discount_pct") or 0
+        # manager_review always pauses. send_reply is a backstop: even if a workflow was edited to drop the
+        # review node, a discount over the limit can't be sent unless a manager has reviewed this run.
+        if tool == "manager_review" or (pct > DISCOUNT_LIMIT_PCT and not ctx.get("reviewed")):
+            company = escape(str(ctx.get("input", {}).get("company", "the customer")))
+            price = facts.get("annual_price")
+            reply = ctx.get("reply") or {}
+            reason = (f"Discount exceeds the configured {DISCOUNT_LIMIT_PCT}% limit" if pct > DISCOUNT_LIMIT_PCT
+                      else args.get("reason") or "Manager review requested by this workflow")
+            if tool == "send_reply":
+                reason += " and no manager has reviewed this reply"
+            return Decision(
+                "High" if pct > DISCOUNT_LIMIT_PCT else "Medium",
+                reason,
+                f"Send a reply to <strong>{company}</strong>" + (f" that discusses a {pct:g}% discount." if pct else "."),
+                f"${price:,} / yr" if price else (f"{pct:g}% off" if pct else "Reply"),
+                f"{reason}.\n\nDraft: “{reply.get('subject', '')}”\n{reply.get('body', '')}",
             )
 
     if tool == "create_invoice":

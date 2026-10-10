@@ -3,11 +3,12 @@ from .timefmt import now_iso
 
 # What an event is about; powers the "All actions" filter on the Activity page.
 CATEGORIES = {"approval": "Approval", "data": "Data access", "action": "Action", "system": "Planning & tasks"}
-DATA_TOOLS = {"search_leads", "get_invoice", "search_vendors", "summarize_approvals"}
+DATA_TOOLS = {"search_leads", "get_invoice", "search_vendors", "summarize_approvals", "lookup_customer"}
+OTHER = {"wf_trigger": "system", "evaluate_condition": "system", "manager_review": "approval"}
 
 
 def tool_category(tool):
-    return "data" if tool in DATA_TOOLS else "action"
+    return OTHER.get(tool) or ("data" if tool in DATA_TOOLS else "action")
 
 
 def log(db, actor, agent, action, target, result, detail="", icon="check", task_id=None, category="system"):
