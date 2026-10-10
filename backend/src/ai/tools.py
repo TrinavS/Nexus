@@ -7,6 +7,7 @@ import random
 import re
 from dataclasses import dataclass
 
+from .. import crm
 from . import llm
 from .ollama import OllamaError
 
@@ -30,21 +31,6 @@ def tool(name, icon, doc):
 
 # --- demo data -------------------------------------------------------------------------------
 
-LEADS = [
-    # name, company, stage, active_conversation
-    ("Priya Nair", "Juniper Labs", "Proposal sent", False),
-    ("Tom Becker", "Becker & Sons", "Demo scheduled", False),
-    ("Lena Fischer", "Northstar Studio", "Negotiation", True),
-    ("Marco Rossi", "Rossi Logistics", "New lead", False),
-    ("Aisha Khan", "Khan Retail", "Qualified", False),
-    ("Daniel Park", "Parkline Systems", "Proposal sent", True),
-    ("Sofia Alvarez", "Alvarez Foods", "Demo scheduled", False),
-    ("Chris Walker", "Walker Analytics", "New lead", False),
-    ("Mei Tanaka", "Tanaka Design", "Qualified", False),
-    ("Oliver Grant", "Grant Freight", "Negotiation", True),
-    ("Hannah Cole", "Cole Fitness", "Proposal sent", False),
-    ("Yusuf Demir", "Demir Textiles", "New lead", False),
-]
 
 INVOICES = {
     "INV-2084": {"id": "INV-2084", "customer": "Northstar Studio", "amount": 2480.00, "status": "Paid (duplicate charge)",
@@ -63,9 +49,20 @@ VENDORS = [
 
 @tool("search_leads", "users", "Search the CRM for recent leads. args: days")
 def search_leads(args, ctx, db):
-    eligible = [l for l in LEADS if not l[3]]
-    ctx["leads"] = [{"name": n, "company": c, "stage": s} for n, c, s, _ in eligible]
-    return f"{len(LEADS)} records matched · {len(LEADS) - len(eligible)} excluded by active-conversation rule"
+    marks = ",".join("?" * len(crm.PIPELINE))
+    rows = db.execute(
+        f"SELECT * FROM contacts WHERE stage IN ({marks}) AND created_at >= ? ORDER BY id", (*crm.PIPELINE, crm.days_ago_iso(crm.RECENT_DAYS))
+    ).fetchall()
+    recent = crm.days_ago_iso(crm.RECENT_DAYS)
+    eligible = [r for r in rows if not r["active_conversation"] and not (r["last_contacted_at"] and r["last_contacted_at"] >= recent)]
+    if not eligible:
+        raise ValueError(
+            f"No leads to follow up: {len(rows)} added in the last {crm.RECENT_DAYS} days, all with an active conversation or contacted this week. "
+            "Add leads in the CRM tab."
+            if rows else f"No leads were added to the CRM in the last {crm.RECENT_DAYS} days. Add leads in the CRM tab."
+        )
+    ctx["leads"] = [{"id": r["id"], "name": r["name"], "company": r["company"], "stage": r["stage"]} for r in eligible]
+    return f"{len(rows)} records matched · {len(rows) - len(eligible)} excluded (active conversation or contacted this week)"
 
 
 STAGE_LINES = {
@@ -120,16 +117,19 @@ def draft_emails(args, ctx, db):
             text = text.replace(key, value)
         return text
 
-    ctx["drafts"] = [{"to": l["name"], "subject": fill(subject, l), "body": fill(body, l)} for l in ctx["leads"]]
+    ctx["drafts"] = [{"contact_id": l["id"], "to": l["name"], "subject": fill(subject, l), "body": fill(body, l)} for l in ctx["leads"]]
     return f"Personalized drafts prepared for {len(ctx['drafts'])} leads ({source}) · not sent"
 
 
 @tool("send_emails", "send", "Send the drafts made by draft_emails to leads. Only after draft_emails. SENSITIVE: requires approval")
 def send_emails(args, ctx, db):
-    n = len(ctx.get("drafts", []))
-    if not n:
+    drafts = ctx.get("drafts", [])
+    if not drafts:
         raise ValueError("There are no drafts to send.")
-    return f"{n} emails queued in demo mode · nothing left this workspace"
+    for d in drafts:  # the email is simulated, but the CRM records it like a real one
+        crm.log_activity(db, d["contact_id"], "email", f"Follow-up email sent: “{d['subject']}” (demo mode)", ctx.get("task_id"))
+        crm.touch_contacted(db, d["contact_id"])
+    return f"{len(drafts)} emails queued in demo mode · nothing left this workspace · logged in the CRM"
 
 
 @tool("get_invoice", "file", "Look up an invoice. args: invoice_id")

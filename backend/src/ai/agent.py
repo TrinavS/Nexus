@@ -135,6 +135,7 @@ def _execute(db, app, task_id, start):
     plan = json.loads(task["plan_json"])
     ctx = json.loads(task["ctx_json"] or "{}")
     ctx.setdefault("approved", [])
+    ctx["task_id"] = task_id   # lets tools record what they did against CRM contacts
     steps = plan["steps"]
 
     # Workflow runs use the fixed workflow building blocks; everything else is limited to the agent's own tools.

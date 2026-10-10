@@ -9,6 +9,7 @@ import Approvals from './pages/Approvals'
 import Activity from './pages/Activity'
 import Integrations from './pages/Integrations'
 import Knowledge from './pages/Knowledge'
+import Crm from './pages/Crm'
 import Settings from './pages/Settings'
 import Login from './pages/Login'
 
@@ -23,6 +24,7 @@ export default function App() {
         <Route path="/workflows" element={<Workflows />} />
         <Route path="/tasks" element={<Tasks />} />
         <Route path="/approvals" element={<Approvals />} />
+        <Route path="/crm" element={<Crm />} />
         <Route path="/knowledge" element={<Knowledge />} />
         <Route path="/activity" element={<Activity />} />
         <Route path="/integrations" element={<Integrations />} />

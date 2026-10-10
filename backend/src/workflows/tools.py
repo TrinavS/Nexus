@@ -4,6 +4,7 @@ import json
 import re
 from dataclasses import dataclass
 
+from .. import crm
 from ..ai import llm
 from ..ai.ollama import OllamaError
 
@@ -23,13 +24,6 @@ def wf_tool(name, icon):
         return fn
     return wrap
 
-
-# Mock CRM. Prices match the demo approval for Juniper Labs ($8,640 / yr).
-CUSTOMERS = {
-    "juniper labs": {"company": "Juniper Labs", "contact": "Priya Nair", "plan": "Growth", "annual_price": 8640, "owner": "Maya Patel"},
-    "northstar studio": {"company": "Northstar Studio", "contact": "Lena Fischer", "plan": "Studio", "annual_price": 4800, "owner": "Sarah Chen"},
-    "rossi logistics": {"company": "Rossi Logistics", "contact": "Marco Rossi", "plan": "Starter", "annual_price": 1800, "owner": "James Wilson"},
-}
 
 _PCT = re.compile(r"(\d+(?:\.\d+)?)\s*(?:%|percent|per\s*cent)", re.I)
 _OPS = {">": lambda a, b: a > b, ">=": lambda a, b: a >= b, "<": lambda a, b: a < b, "<=": lambda a, b: a <= b, "==": lambda a, b: a == b}
@@ -56,13 +50,24 @@ def wf_trigger(args, ctx, db):
 
 @wf_tool("lookup_customer", "search")
 def lookup_customer(args, ctx, db):
-    company = ctx["input"]["company"]
-    record = CUSTOMERS.get(company.strip().lower())
-    ctx["customer"] = record
-    ctx.setdefault("facts", {})["annual_price"] = record["annual_price"] if record else None
-    if not record:
-        return f"No CRM record for {company} · treating as a new prospect"
-    return f"{record['company']} · {record['plan']} plan · ${record['annual_price']:,}/yr · owner {record['owner']}"
+    inp = ctx["input"]
+    row = crm.find_by_company(db, inp["company"])
+    created = row is None
+    if created:  # someone new wrote in: they become a lead in the CRM
+        email = inp.get("from", "") if "@" in inp.get("from", "") else ""
+        guess = (inp.get("from") or "").split("@")[0].replace(".", " ").title() if email else ""
+        cid = crm.add_lead(db, inp["company"], guess, email, source="Workflow inquiry")
+        row = db.execute("SELECT * FROM contacts WHERE id = ?", (cid,)).fetchone()
+    crm.log_activity(db, row["id"], "inquiry", f"Inquiry received: “{inp['message'][:120]}”", ctx.get("task_id"))
+    price = row["annual_price"]
+    ctx["customer"] = {"id": row["id"], "company": row["company"], "contact": row["name"], "plan": row["plan"] or None,
+                       "annual_price": int(price) if price is not None else None, "owner": row["owner"] or None, "stage": row["stage"]}
+    ctx.setdefault("facts", {})["annual_price"] = ctx["customer"]["annual_price"]
+    if created:
+        return f"No CRM record for {inp['company']} · added as a new lead"
+    if row["plan"] and price is not None:
+        return f"{row['company']} · {row['plan']} plan · ${int(price):,}/yr · owner {row['owner'] or 'unassigned'}"
+    return f"{row['company']} · {row['stage']} · owner {row['owner'] or 'unassigned'} · no plan on record"
 
 
 @wf_tool("qualify_and_draft", "spark")
@@ -134,4 +139,8 @@ def send_reply(args, ctx, db):
     reply = ctx.get("reply")
     if not reply:
         raise ValueError("There is no reply to send.")
+    customer = ctx.get("customer")
+    if customer:
+        crm.log_activity(db, customer["id"], "email", f"Replied to their inquiry: “{reply['subject']}” (demo mode)", ctx.get("task_id"))
+        crm.touch_contacted(db, customer["id"])
     return f"Reply “{reply['subject']}” sent to {reply['to']} (demo mode · nothing left this workspace)"

@@ -111,7 +111,7 @@ AUDIT = [
 
 INTEGRATIONS = [
     # name, description, brand, icon, status, connected, used_by
-    ("CRM", "Read customer and lead records.", "", "chart", "Demo connector · always on", 1, "Sales Agent, Workflows"),
+    ("CRM", "Contacts, pipeline and notes. Agents and workflows read from it and write back to it.", "", "chart", "Built in · see the CRM tab", 1, "Sales Agent, Workflows"),
     ("Email", "Draft and send business email.", "", "mail", "Demo outbox · nothing is really sent", 1, "Sales Agent, Workflows"),
     ("Stripe Test Mode", "Look up invoices and issue refunds in test mode.", "stripe", "dollar", "Test mode · demo connector", 1, "Finance Agent"),
     ("Google Calendar", "Create events on the team calendar.", "google", "calendar", "Demo calendar · always on", 1, "Scheduling Agent"),
@@ -224,3 +224,41 @@ def backfill_webhook_tokens(db):
     """Workflows created before webhook triggers existed get a token."""
     for r in db.execute("SELECT id FROM workflows WHERE webhook_token = ''").fetchall():
         db.execute("UPDATE workflows SET webhook_token = ? WHERE id = ?", (secrets.token_urlsafe(24), r["id"]))
+
+
+# Sample contacts: the people the demos have always used, now real rows. Removable in one click.
+SAMPLE_CONTACTS = [
+    # name, company, stage, active_conversation, plan, annual_price, owner
+    ("Priya Nair", "Juniper Labs", "Proposal sent", 0, "Growth", 8640, "Maya Patel"),
+    ("Tom Becker", "Becker & Sons", "Demo scheduled", 0, "", None, "Sarah Chen"),
+    ("Lena Fischer", "Northstar Studio", "Negotiation", 1, "Studio", 4800, "Sarah Chen"),
+    ("Marco Rossi", "Rossi Logistics", "New lead", 0, "Starter", 1800, "James Wilson"),
+    ("Aisha Khan", "Khan Retail", "Qualified", 0, "", None, "Maya Patel"),
+    ("Daniel Park", "Parkline Systems", "Proposal sent", 1, "", None, "James Wilson"),
+    ("Sofia Alvarez", "Alvarez Foods", "Demo scheduled", 0, "", None, "Sarah Chen"),
+    ("Chris Walker", "Walker Analytics", "New lead", 0, "", None, "Maya Patel"),
+    ("Mei Tanaka", "Tanaka Design", "Qualified", 0, "", None, "James Wilson"),
+    ("Oliver Grant", "Grant Freight", "Negotiation", 1, "", None, "Sarah Chen"),
+    ("Hannah Cole", "Cole Fitness", "Proposal sent", 0, "", None, "Maya Patel"),
+    ("Yusuf Demir", "Demir Textiles", "New lead", 0, "", None, "James Wilson"),
+]
+
+
+def backfill_crm(db):
+    """First run only: create the sample contacts. Removing them later does not bring them back."""
+    if db.execute("SELECT 1 FROM meta WHERE key = 'crm_sample_seeded'").fetchone():
+        return
+    if not db.execute("SELECT COUNT(*) FROM contacts").fetchone()[0]:
+        for i, (name, company, stage, active, plan, price, owner) in enumerate(SAMPLE_CONTACTS):
+            created = (datetime.now() - timedelta(days=i % 6, hours=i)).isoformat(timespec="seconds")
+            contacted = (datetime.now() - timedelta(days=2)).isoformat(timespec="seconds") if active else None
+            first = name.split()[0].lower()
+            slug = company.lower().replace("&", "and").replace(" ", "").replace(".", "")
+            db.execute(
+                "INSERT INTO contacts (name, company, email, stage, plan, annual_price, owner, active_conversation, source, is_sample, "
+                "created_at, updated_at, last_contacted_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (name, company, f"{first}@{slug}.example", stage, plan, price, owner, active, "Sample data", 1, created, created, contacted),
+            )
+    db.execute("INSERT INTO meta (key, value) VALUES ('crm_sample_seeded', '1')")
+    db.execute("UPDATE integrations SET description = ?, status = ? WHERE name = 'CRM'",
+               ("Contacts, pipeline and notes. Agents and workflows read from it and write back to it.", "Built in · see the CRM tab"))

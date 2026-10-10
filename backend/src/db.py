@@ -107,6 +107,41 @@ CREATE TABLE IF NOT EXISTS knowledge_sources (
     content     TEXT NOT NULL DEFAULT ''          -- the approved text agents may answer from
 );
 
+CREATE TABLE IF NOT EXISTS contacts (
+    id         INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL,
+    company    TEXT NOT NULL,
+    email      TEXT NOT NULL DEFAULT '',
+    phone      TEXT NOT NULL DEFAULT '',
+    stage      TEXT NOT NULL DEFAULT 'New lead',
+    plan       TEXT NOT NULL DEFAULT '',
+    annual_price REAL,                                  -- NULL = no plan or price on record
+    owner      TEXT NOT NULL DEFAULT '',
+    active_conversation INTEGER NOT NULL DEFAULT 0,     -- someone is already talking to them
+    source     TEXT NOT NULL DEFAULT 'Manual',
+    is_sample  INTEGER NOT NULL DEFAULT 0,              -- part of the removable sample data
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    last_contacted_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_contacts_company ON contacts(company COLLATE NOCASE);
+
+CREATE TABLE IF NOT EXISTS crm_activities (
+    id         INTEGER PRIMARY KEY,
+    contact_id INTEGER NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+    kind       TEXT NOT NULL,                           -- note | email | inquiry | stage | created
+    summary    TEXT NOT NULL,
+    task_id    TEXT,                                    -- the task/workflow run that did it, if any
+    author     TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_crm_activities_contact ON crm_activities(contact_id);
+
+CREATE TABLE IF NOT EXISTS meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS workflows (
     id          TEXT PRIMARY KEY,
     name        TEXT NOT NULL,
@@ -162,7 +197,7 @@ def close_db(_exc=None):
 
 def init_db(app):
     """Create tables and seed demo data on first run."""
-    from .seed import backfill_knowledge, backfill_webhook_tokens, backfill_workflows, seed_if_empty
+    from .seed import backfill_crm, backfill_knowledge, backfill_webhook_tokens, backfill_workflows, seed_if_empty
 
     path = Path(app.config["DATABASE_PATH"])
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -174,6 +209,7 @@ def init_db(app):
         db.executescript(SCHEMA)
         seed_if_empty(db, app.config["SEED_DEMO_DATA"])
         backfill_knowledge(db)
+        backfill_crm(db)
         backfill_workflows(db)
         backfill_webhook_tokens(db)
         db.commit()
