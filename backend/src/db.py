@@ -270,6 +270,19 @@ CREATE TABLE IF NOT EXISTS conversation_messages (
 );
 CREATE INDEX IF NOT EXISTS idx_conv_msgs ON conversation_messages(conversation_id, id);
 
+CREATE TABLE IF NOT EXISTS customer_invoices (         -- invoices the workspace issues to ITS customers (not Nexus's own subscription invoices)
+    id           INTEGER PRIMARY KEY,
+    number       TEXT NOT NULL UNIQUE,
+    customer     TEXT NOT NULL,
+    contact_id   INTEGER REFERENCES contacts(id) ON DELETE SET NULL,
+    amount_cents INTEGER NOT NULL,
+    description  TEXT NOT NULL DEFAULT '',
+    status       TEXT NOT NULL DEFAULT 'issued',       -- issued | refunded
+    created_by   TEXT NOT NULL,
+    created_at   TEXT NOT NULL,
+    task_id      TEXT
+);
+
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL

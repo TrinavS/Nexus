@@ -6,10 +6,11 @@ later by `resume_task` without anything held in memory.
 import json
 import threading
 import time
+from datetime import datetime, timedelta
 
 from .. import audit, connectors, settings
 from ..db import connect
-from ..security.permissions import AGENT_TOOLS, CHAT_TOOLS, GATE_TOOLS, check
+from ..security.permissions import AGENT_TOOLS, CHAT_TOOLS, GATE_TOOLS, READ_TOOLS, check
 from ..timefmt import now_iso
 from .planner import make_plan
 from ..workflows.tools import WF_TOOLS
@@ -96,8 +97,16 @@ def _save_ctx(db, task_id, ctx):
 
 def _plan(db, app, task_id):
     task = _task(db, task_id)
-    plan, source = make_plan(task["request"])
+    plan, source = make_plan(task["request"], _history(db, task))
     install_plan(db, task_id, plan, source)
+
+
+def _history(db, task):
+    """The last few requests and answers from the same person (within the hour), so a follow-up like 'invoice them' has something to refer to."""
+    since = (datetime.fromisoformat(task["started_at"]) - timedelta(hours=1)).isoformat(timespec="seconds")
+    rows = db.execute("SELECT request, output FROM tasks WHERE created_by = ? AND id != ? AND started_at >= ? AND started_at <= ? AND output != '' "
+                      "ORDER BY started_at DESC LIMIT 3", (task["created_by"], task["id"], since, task["started_at"])).fetchall()
+    return "\n".join(f"User: {r['request'][:200]}\nAssistant: {r['output'][:500]}" for r in reversed(rows))
 
 
 def install_plan(db, task_id, plan, source, ctx=None, intro=None):
@@ -126,7 +135,7 @@ def install_plan(db, task_id, plan, source, ctx=None, intro=None):
 
 
 def _chat_only(plan):
-    return all(s["tool"] in CHAT_TOOLS for s in plan["steps"])
+    return all(s["tool"] in CHAT_TOOLS or s["tool"] in READ_TOOLS for s in plan["steps"])   # answering, not acting: the answer is the output
 
 
 def _execute(db, app, task_id, start):

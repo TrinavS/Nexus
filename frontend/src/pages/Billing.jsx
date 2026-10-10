@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import Badge from '../components/ui/Badge'
 import Icon from '../icons/Icon'
@@ -27,9 +28,11 @@ function cta(plan, bill, interval, currentPrice) {
 
 export default function Billing() {
   const toast = useToast()
+  const navigate = useNavigate()
   const { data: bill, loading, error } = useApi('/api/billing', { until: () => false, intervalMs: 5000 })
   const { data: planData } = useApi('/api/billing/plans')
   const { data: invData } = useApi('/api/billing/invoices')
+  const { data: custData } = useApi('/api/billing/customer-invoices')
   const [interval, setIntervalChoice] = useState('month')
   const [change, setChange] = useState(null) // { plan }
   const [paying, setPaying] = useState(false)
@@ -37,6 +40,7 @@ export default function Billing() {
 
   const plans = planData?.plans ?? []
   const invoices = invData?.invoices ?? []
+  const issued = custData?.invoices ?? []
   const current = plans.find((p) => p.id === bill?.plan)
   const pm = bill?.paymentMethod
 
@@ -203,6 +207,43 @@ export default function Billing() {
                       <span className="muted hide-sm">{i.date}</span>
                       <span className="amt">{usd(i.amountCents)}</span>
                       <Badge status={i.status === 'paid' ? 'Paid' : 'Failed'} />
+                    </div>
+                  ))}
+                </>
+              )}
+            </section>
+
+            <section className="card bill-card" style={{ marginBottom: 14 }}>
+              <h2>Invoices you’ve issued</h2>
+              <p>Invoices to your own customers, created by you or by the Nexus agent. Large ones wait for a manager’s approval first.</p>
+              {issued.length === 0 ? (
+                <div style={{ color: '#9097a5', fontSize: 11, padding: '10px 0' }}>
+                  None yet. Ask in the Command Center: “Create an invoice for Northstar Studio for $750”.
+                </div>
+              ) : (
+                <>
+                  <div className="bill-inv head">
+                    <span>NUMBER</span>
+                    <span className="hide-sm">CUSTOMER</span>
+                    <span className="hide-sm">CREATED</span>
+                    <span style={{ textAlign: 'right' }}>AMOUNT</span>
+                    <span>STATUS</span>
+                  </div>
+                  {issued.map((i) => (
+                    <div className="bill-inv" key={i.number}>
+                      <span className="num">
+                        {i.taskId ? (
+                          <button className="link-btn num" style={{ textAlign: 'left', padding: 0 }} onClick={() => navigate('/command?task=' + i.taskId)}>
+                            {i.number}
+                          </button>
+                        ) : (
+                          i.number
+                        )}
+                      </span>
+                      <span className="muted hide-sm">{i.customer}</span>
+                      <span className="muted hide-sm">{i.created} · {i.createdBy}</span>
+                      <span className="amt">{usd(i.amountCents)}</span>
+                      <Badge status={i.status === 'issued' ? 'Issued' : 'Refunded'} />
                     </div>
                   ))}
                 </>

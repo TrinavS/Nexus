@@ -55,3 +55,19 @@ def add_lead(db, company, name="", email="", source="Manual", owner=""):
     )
     db.commit()
     return cur.lastrowid
+
+
+def add_contact(db, name, company, email="", phone="", stage="New lead", owner="", source="Manual"):
+    now = now_iso()
+    cur = db.execute(
+        "INSERT INTO contacts (name, company, email, phone, stage, owner, source, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+        (name, company, email, phone, stage, owner, source, now, now),
+    )
+    db.commit()
+    return cur.lastrowid
+
+
+def match_stage(text):
+    """A stage name from loose text ('proposal sent', 'negotiation'), or None."""
+    text = (text or "").strip().lower()
+    return next((s for s in STAGES if s.lower() == text), None)

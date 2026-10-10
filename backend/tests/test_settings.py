@@ -56,7 +56,8 @@ class Settings(Base):
         access = {a["agent"]: [t["name"] for t in a["tools"]] for a in s["agentAccess"]}
         self.assertIn("issue_refund", access["Finance Agent"])
         self.assertNotIn("issue_refund", access["Sales Agent"])
-        self.assertEqual(access["Nexus Agent"], [])                                       # chat only
+        self.assertIn("create_contact", access["Nexus Agent"])                             # the cross-module assistant
+        self.assertIn("query_crm", access["Finance Agent"])                                # reading is open to every agent
         self.assertTrue(any("campaign" in line for line in s["alwaysReviewed"]))
 
     def test_validation(self):
