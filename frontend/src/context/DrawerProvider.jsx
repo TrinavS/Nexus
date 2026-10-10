@@ -1,14 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { DrawerContext } from './drawer'
 import TaskDrawer from '../components/TaskDrawer'
-import { taskRows } from '../data/tasks'
 
 export function DrawerProvider({ children }) {
   const [task, setTask] = useState(null)
 
-  const openTask = useCallback((name) => {
-    setTask(taskRows.find((x) => x.name === name) || taskRows[0])
-  }, [])
+  const openTask = useCallback((id) => setTask({ id }), [])
 
   const close = useCallback(() => setTask(null), [])
 

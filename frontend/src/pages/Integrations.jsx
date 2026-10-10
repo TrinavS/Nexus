@@ -2,10 +2,12 @@ import Icon from '../icons/Icon'
 import Badge from '../components/ui/Badge'
 import PageHeading from '../components/ui/PageHeading'
 import { useToast } from '../context/toast'
-import { integrations } from '../data/integrations'
+import LoadState from '../components/ui/LoadState'
+import { useApi } from '../hooks/useApi'
 
 export default function Integrations() {
   const toast = useToast()
+  const { data, loading, error } = useApi('/api/integrations')
 
   return (
     <>
@@ -22,26 +24,27 @@ export default function Integrations() {
         <Icon name="plug" />
         All connection labels are illustrative demo states. No external service is connected from this prototype.
       </div>
+      <LoadState loading={loading} error={error}>
       <div className="integration-grid">
-        {integrations.map((d) => {
-          const connected = d[4].indexOf('Connected') >= 0 || d[4].indexOf('Test mode') >= 0
+        {data?.integrations.map((d) => {
+          const connected = d.connected
           return (
-            <article className="card integration-card" key={d[0]}>
+            <article className="card integration-card" key={d.id}>
               <div className="integration-head">
-                <span className={'integration-logo ' + d[2]}>
-                  <Icon name={d[3]} size={21} />
+                <span className={'integration-logo ' + d.brand}>
+                  <Icon name={d.icon} size={21} />
                 </span>
-                {connected ? <Badge status={d[4].indexOf('Test mode') >= 0 ? 'Test mode' : 'Connected'} /> : null}
+                {connected ? <Badge status={d.status.indexOf('Test mode') >= 0 ? 'Test mode' : 'Connected'} /> : null}
               </div>
-              <h3>{d[0]}</h3>
-              <p>{d[1]}</p>
+              <h3>{d.name}</h3>
+              <p>{d.desc}</p>
               <div className="integration-foot">
-                <span className="integration-note">{d[4]}</span>
+                <span className="integration-note">{d.status}</span>
                 <button
                   className="btn small"
                   onClick={() =>
                     toast(
-                      d[4].indexOf('Connected') >= 0 || d[4].indexOf('Test mode') >= 0
+                      connected
                         ? 'Integration settings · Demo only'
                         : 'Connect flow opened · Demo only',
                     )
@@ -54,6 +57,7 @@ export default function Integrations() {
           )
         })}
       </div>
+      </LoadState>
       <div className="card info-panel" style={{ marginTop: 14 }}>
         <h3>Scoped access by design</h3>
         <p>

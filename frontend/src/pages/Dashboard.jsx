@@ -7,8 +7,7 @@ import DemoBanner from '../components/ui/DemoBanner'
 import CommandBox from '../components/ui/CommandBox'
 import { useDrawer } from '../context/drawer'
 import { useToast } from '../context/toast'
-import { agents } from '../data/agents'
-import { taskRows } from '../data/tasks'
+import { useApi } from '../hooks/useApi'
 
 const suggestions = [
   { command: 'Generate an invoice for Northstar Studio for $1,240', label: 'Generate an invoice' },
@@ -21,6 +20,11 @@ export default function Dashboard() {
   const navigate = useNavigate()
   const toast = useToast()
   const { openTask } = useDrawer()
+  const { data: stats } = useApi('/api/dashboard/stats')
+  const { data: tasksData } = useApi('/api/tasks/?limit=5')
+  const { data: agentsData } = useApi('/api/agents')
+  const taskRows = tasksData?.tasks ?? []
+  const agents = agentsData?.agents ?? []
   const [command, setCommand] = useState('')
   const textareaRef = useRef(null)
 
@@ -67,10 +71,10 @@ export default function Dashboard() {
       </div>
 
       <div className="metrics">
-        <Metric label="Active Agents" value="3" note="of 4 agents running" icon="bot" />
-        <Metric label="Tasks Completed" value="2,847" note="this month" icon="check" tag={<span className="up">↑ 12%</span>} />
-        <Metric label="Pending Approvals" value="2" note="need your review" icon="shield" />
-        <Metric label="Time Saved" value="186 hrs" note="this month" icon="clock" tag={<span className="up">↑ 18%</span>} />
+        <Metric label="Active Agents" value={stats ? String(stats.activeAgents) : '—'} note={stats ? `of ${stats.totalAgents} agents running` : ''} icon="bot" />
+        <Metric label="Tasks Completed" value={stats ? stats.tasksCompleted.toLocaleString() : '—'} note="this month" icon="check" tag={<span className="up">↑ 12%</span>} />
+        <Metric label="Pending Approvals" value={stats ? String(stats.pendingApprovals) : '—'} note="need your review" icon="shield" />
+        <Metric label="Time Saved" value={stats ? `${stats.timeSavedHours} hrs` : '—'} note="this month" icon="clock" tag={<span className="up">↑ 18%</span>} />
       </div>
 
       <div className="dashboard-grid">
@@ -95,8 +99,8 @@ export default function Dashboard() {
                 </tr>
               </thead>
               <tbody>
-                {taskRows.slice(0, 5).map((t) => (
-                  <tr key={t.name} onClick={() => openTask(t.name)}>
+                {taskRows.map((t) => (
+                  <tr key={t.id} onClick={() => openTask(t.id)}>
                     <td className="task-name">{t.name}</td>
                     <td>{t.agent}</td>
                     <td>
@@ -121,14 +125,14 @@ export default function Dashboard() {
           </div>
           <div className="mini-agent-list">
             {agents.slice(0, 3).map((a) => (
-              <div className="mini-agent" key={a.name}>
+              <div className="mini-agent" key={a.id}>
                 <span className={'agent-icon ' + a.color}>
                   <Icon name={a.icon} />
                 </span>
                 <div>
                   <div className="mini-agent-name">{a.name}</div>
                   <div className="mini-agent-meta">
-                    {a.tasks} tasks · {a.last}
+                    {a.tasks.toLocaleString()} tasks · {a.last}
                   </div>
                 </div>
                 <span className="agent-state" style={{ color: a.status === 'Idle' ? '#9299a7' : '' }}>

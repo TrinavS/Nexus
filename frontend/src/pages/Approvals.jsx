@@ -3,7 +3,8 @@ import Icon from '../icons/Icon'
 import Badge from '../components/ui/Badge'
 import PageHeading from '../components/ui/PageHeading'
 import { useToast } from '../context/toast'
-import { approvalData } from '../data/approvals'
+import LoadState from '../components/ui/LoadState'
+import { useApi } from '../hooks/useApi'
 
 function DecisionModal({ approval, decision, onClose, onConfirm }) {
   const verb = decision === 'approve' ? 'Approve action' : 'Reject request'
@@ -129,6 +130,8 @@ export default function Approvals() {
   const [expanded, setExpanded] = useState({})
   const [decision, setDecision] = useState(null)
   const [decided, setDecided] = useState({})
+  const { data, loading, error } = useApi('/api/approvals/?status=pending')
+  const approvalData = data?.approvals ?? []
 
   const pending = approvalData.find((a) => a.id === decision?.id)
 
@@ -158,7 +161,7 @@ export default function Approvals() {
       </div>
       <div className="tabs">
         <button className="tab active">
-          Pending review <span className="count-pill">2</span>
+          Pending review <span className="count-pill">{approvalData.length}</span>
         </button>
         <button className="tab" onClick={() => toast('Approved requests · Demo only')}>
           Approved
@@ -167,6 +170,7 @@ export default function Approvals() {
           Rejected
         </button>
       </div>
+      <LoadState loading={loading} error={error}>
       <div className="approval-list">
         {approvalData.map((a) => (
           <ApprovalCard
@@ -179,6 +183,7 @@ export default function Approvals() {
           />
         ))}
       </div>
+      </LoadState>
       {decision && pending && (
         <DecisionModal
           approval={pending}

@@ -2,10 +2,12 @@ import Icon from '../icons/Icon'
 import PageHeading from '../components/ui/PageHeading'
 import DemoBanner from '../components/ui/DemoBanner'
 import { useToast } from '../context/toast'
-import { knowledgeSources } from '../data/integrations'
+import LoadState from '../components/ui/LoadState'
+import { useApi } from '../hooks/useApi'
 
 export default function Knowledge() {
   const toast = useToast()
+  const { data, loading, error } = useApi('/api/knowledge')
 
   return (
     <>
@@ -30,20 +32,22 @@ export default function Knowledge() {
           <option>Playbooks</option>
         </select>
       </div>
-      <div className="knowledge-grid">
-        {knowledgeSources.map((x) => (
-          <article className="card knowledge-card" key={x[0]}>
-            <span className="agent-icon">
-              <Icon name={x[3]} />
-            </span>
-            <h3>{x[0]}</h3>
-            <p>{x[2]}</p>
-            <div className="card-sub" style={{ marginTop: 11 }}>
-              {x[1]}
-            </div>
-          </article>
-        ))}
-      </div>
+      <LoadState loading={loading} error={error}>
+        <div className="knowledge-grid">
+          {data?.sources.map((x) => (
+            <article className="card knowledge-card" key={x.id}>
+              <span className="agent-icon">
+                <Icon name={x.icon} />
+              </span>
+              <h3>{x.name}</h3>
+              <p>{x.desc}</p>
+              <div className="card-sub" style={{ marginTop: 11 }}>
+                {x.status}
+              </div>
+            </article>
+          ))}
+        </div>
+      </LoadState>
     </>
   )
 }

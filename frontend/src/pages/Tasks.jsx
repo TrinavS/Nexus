@@ -5,7 +5,7 @@ import PageHeading from '../components/ui/PageHeading'
 import DemoBanner from '../components/ui/DemoBanner'
 import { useDrawer } from '../context/drawer'
 import { useToast } from '../context/toast'
-import { taskRows } from '../data/tasks'
+import { useApi } from '../hooks/useApi'
 
 const statuses = ['All statuses', 'In Progress', 'Completed', 'Awaiting approval', 'Failed']
 
@@ -15,11 +15,11 @@ export default function Tasks() {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('All statuses')
 
-  const q = search.toLowerCase()
-  const filtered = taskRows.filter((t) => {
-    const matches = !q || (t.name + ' ' + t.agent + ' ' + t.by).toLowerCase().includes(q)
-    return matches && (filter === 'All statuses' || t.status === filter)
-  })
+  const params = new URLSearchParams()
+  if (search.trim()) params.set('q', search.trim())
+  if (filter !== 'All statuses') params.set('status', filter)
+  const { data, loading, error } = useApi('/api/tasks/?' + params)
+  const filtered = data?.tasks ?? []
 
   return (
     <>
@@ -52,7 +52,7 @@ export default function Tasks() {
         <button className="btn" onClick={() => toast('Additional filters · Demo only')}>
           <Icon name="filter" /> Filters
         </button>
-        <span style={{ marginLeft: 'auto', fontSize: 9, color: '#969daa' }}>7 tasks · Updated just now</span>
+        <span style={{ marginLeft: 'auto', fontSize: 9, color: '#969daa' }}>{filtered.length} tasks</span>
       </div>
 
       <section className="card" style={{ padding: 14 }}>
@@ -69,7 +69,13 @@ export default function Tasks() {
               </tr>
             </thead>
             <tbody>
-              {filtered.length === 0 ? (
+              {loading || error ? (
+                <tr>
+                  <td colSpan={6} style={{ textAlign: 'center', padding: 36, color: '#9097a5' }}>
+                    {error ? 'Couldn’t reach the Nexus backend: ' + error : 'Loading…'}
+                  </td>
+                </tr>
+              ) : filtered.length === 0 ? (
                 <tr>
                   <td colSpan={6} style={{ textAlign: 'center', padding: 36, color: '#9097a5' }}>
                     No tasks match these filters. Try another search.
@@ -77,7 +83,7 @@ export default function Tasks() {
                 </tr>
               ) : (
                 filtered.map((t) => (
-                  <tr key={t.name} onClick={() => openTask(t.name)}>
+                  <tr key={t.id} onClick={() => openTask(t.id)}>
                     <td className="task-name">{t.name}</td>
                     <td>{t.agent}</td>
                     <td>{t.by}</td>
@@ -90,7 +96,7 @@ export default function Tasks() {
                         className="link-btn"
                         onClick={(e) => {
                           e.stopPropagation()
-                          openTask(t.name)
+                          openTask(t.id)
                         }}
                       >
                         View details

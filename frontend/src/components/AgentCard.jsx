@@ -17,7 +17,7 @@ export default function AgentCard({ agent }) {
       <p>{agent.type}. Runs with clear guardrails and step-by-step audit trails.</p>
       <div className="agent-stats">
         <div>
-          <strong>{agent.tasks}</strong>
+          <strong>{agent.tasks.toLocaleString()}</strong>
           <span>Tasks completed</span>
         </div>
         <div>

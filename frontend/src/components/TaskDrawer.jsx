@@ -2,20 +2,29 @@ import { useNavigate } from 'react-router-dom'
 import Icon from '../icons/Icon'
 import Badge from './ui/Badge'
 import { useToast } from '../context/toast'
+import { useApi } from '../hooks/useApi'
 
-const steps = [
-  ['done', 'Checked CRM records', '9:42:06 AM'],
-  ['done', 'Reviewed 12 leads', '9:42:08 AM'],
-  ['done', 'Drafted 9 emails', '9:42:14 AM'],
-  ['live', 'Requested human approval', 'Waiting'],
-]
-
-export default function TaskDrawer({ task, open, onClose }) {
+export default function TaskDrawer({ task: ref, open, onClose }) {
   const navigate = useNavigate()
   const toast = useToast()
+  const { data: task, error } = useApi(ref ? `/api/tasks/${ref.id}` : null)
+
+  if (!ref) {
+    return <aside id="drawer" className="task-drawer" aria-hidden="true" />
+  }
 
   if (!task) {
-    return <aside id="drawer" className="task-drawer" aria-hidden="true" />
+    return (
+      <aside
+        id="drawer"
+        className={'task-drawer ' + (open ? 'open' : '')}
+        onClick={(e) => e.target === e.currentTarget && onClose()}
+      >
+        <div className="drawer-panel" style={{ padding: 24, color: '#9097a5' }}>
+          {error ? 'Couldn’t load task: ' + error : 'Loading…'}
+        </div>
+      </aside>
+    )
   }
 
   return (
@@ -30,9 +39,9 @@ export default function TaskDrawer({ task, open, onClose }) {
       <div className="drawer-panel">
         <div className="drawer-top">
           <div>
-            <div className="eyebrow">TASK DETAILS · NXS-2048</div>
+            <div className="eyebrow">TASK DETAILS · {task.id}</div>
             <h2>{task.name}</h2>
-            <p>Created by {task.by} · Today at 9:42 AM</p>
+            <p>Created by {task.by} · {task.started}</p>
           </div>
           <button className="icon-btn" onClick={onClose} aria-label="Close">
             <Icon name="close" />
@@ -56,19 +65,20 @@ export default function TaskDrawer({ task, open, onClose }) {
           </div>
           <div className="detail-row">
             <span>Updated</span>
-            <strong>Today, 9:43 AM</strong>
+            <strong>{task.updated}</strong>
           </div>
         </div>
         <div className="drawer-section">
           <h3>Execution steps</h3>
-          {steps.map((s) => (
-            <div className="audit-event" key={s[1]}>
+          {task.steps.length === 0 && <div className="event-time">No steps recorded yet.</div>}
+          {task.steps.map((s) => (
+            <div className="audit-event" key={s.name}>
               <span className="event-marker">
-                <Icon name={s[0] === 'done' ? 'check' : 'clock'} />
+                <Icon name={s.state === 'done' ? 'check' : 'clock'} />
               </span>
               <div>
-                <div className="event-title">{s[1]}</div>
-                <div className="event-time">{s[2]}</div>
+                <div className="event-title">{s.name}</div>
+                <div className="event-time">{s.time}</div>
               </div>
             </div>
           ))}

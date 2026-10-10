@@ -4,7 +4,7 @@ import Badge from '../components/ui/Badge'
 import PageHeading from '../components/ui/PageHeading'
 import DemoBanner from '../components/ui/DemoBanner'
 import { useToast } from '../context/toast'
-import { activityRows, auditEvents } from '../data/audit'
+import { useApi } from '../hooks/useApi'
 
 const filterGroups = [
   ['All agents', 'Sales Agent', 'Finance Agent'],
@@ -18,8 +18,10 @@ export default function Activity() {
   const toast = useToast()
   const [search, setSearch] = useState('')
 
-  const q = search.toLowerCase()
-  const rows = activityRows.filter((r) => !q || r.join(' ').toLowerCase().includes(q))
+  const { data, loading, error } = useApi('/api/audit/' + (search.trim() ? '?q=' + encodeURIComponent(search.trim()) : ''))
+  const { data: recent } = useApi('/api/audit/?limit=5')
+  const rows = data?.events ?? []
+  const auditEvents = recent?.events ?? []
 
   return (
     <>
@@ -74,14 +76,21 @@ export default function Activity() {
                 </tr>
               </thead>
               <tbody>
+                {(loading || error) && (
+                  <tr>
+                    <td colSpan={5} style={{ textAlign: 'center', padding: 36, color: '#9097a5' }}>
+                      {error ? 'Couldn’t reach the Nexus backend: ' + error : 'Loading…'}
+                    </td>
+                  </tr>
+                )}
                 {rows.map((r) => (
-                  <tr key={r[0] + r[3]}>
-                    <td>{r[0]}</td>
-                    <td>{r[1]}</td>
-                    <td className="task-name">{r[3]}</td>
-                    <td>{r[4]}</td>
+                  <tr key={r.id}>
+                    <td>{r.stamp}</td>
+                    <td>{r.actor}</td>
+                    <td className="task-name">{r.action}</td>
+                    <td>{r.target}</td>
                     <td>
-                      <Badge status={r[5]} />
+                      <Badge status={r.result} />
                     </td>
                   </tr>
                 ))}
@@ -101,14 +110,14 @@ export default function Activity() {
             </button>
           </div>
           {auditEvents.map((e) => (
-            <div className="audit-event" key={e[0]}>
+            <div className="audit-event" key={e.id}>
               <span className="event-marker">
-                <Icon name={e[3]} />
+                <Icon name={e.icon} />
               </span>
               <div>
-                <div className="event-title">{e[0]}</div>
-                <div className="event-detail">{e[1]}</div>
-                <div className="event-time">{e[2]} · Sales Agent</div>
+                <div className="event-title">{e.action}</div>
+                <div className="event-detail">{e.detail}</div>
+                <div className="event-time">{e.time} · {e.agent}</div>
               </div>
             </div>
           ))}

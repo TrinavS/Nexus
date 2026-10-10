@@ -3,10 +3,12 @@ import PageHeading from '../components/ui/PageHeading'
 import DemoBanner from '../components/ui/DemoBanner'
 import AgentCard from '../components/AgentCard'
 import { useToast } from '../context/toast'
-import { agents } from '../data/agents'
+import LoadState from '../components/ui/LoadState'
+import { useApi } from '../hooks/useApi'
 
 export default function Agents() {
   const toast = useToast()
+  const { data, loading, error } = useApi('/api/agents')
 
   return (
     <>
@@ -20,11 +22,13 @@ export default function Agents() {
         </button>
       </PageHeading>
       <DemoBanner />
-      <div className="agent-grid">
-        {agents.map((a) => (
-          <AgentCard key={a.name} agent={a} />
-        ))}
-      </div>
+      <LoadState loading={loading} error={error}>
+        <div className="agent-grid">
+          {data?.agents.map((a) => (
+            <AgentCard key={a.id} agent={a} />
+          ))}
+        </div>
+      </LoadState>
       <div className="card info-panel" style={{ marginTop: 14 }}>
         <h3>Designed for people to stay in control</h3>
         <p>
