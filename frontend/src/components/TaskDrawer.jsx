@@ -1,13 +1,40 @@
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Icon from '../icons/Icon'
 import Badge from './ui/Badge'
 import { useApi } from '../hooks/useApi'
 import { useStartTask } from '../hooks/useStartTask'
+import { api } from '../api'
+import { useToast } from '../context/toast'
+
+const SETTLED = ['Completed', 'Failed', 'Awaiting approval', 'Rejected']
 
 export default function TaskDrawer({ task: ref, open, onClose }) {
   const navigate = useNavigate()
   const startTask = useStartTask()
-  const { data: task, error } = useApi(ref ? `/api/tasks/${ref.id}` : null)
+  const toast = useToast()
+  const [busy, setBusy] = useState(false)
+  const { data: task, error } = useApi(ref ? `/api/tasks/${ref.id}` : null, { until: (value) => SETTLED.includes(value.status), intervalMs: 1200 })
+
+  async function retry() {
+    setBusy(true)
+    try {
+      await api(`/api/tasks/${task.id}/retry`, { method: 'POST', body: JSON.stringify({}) })
+      window.dispatchEvent(new Event('nexus:changed'))
+      toast('Retrying from the failed step · earlier completed steps were kept')
+    } catch (e) { toast(e.message) } finally { setBusy(false) }
+  }
+
+  async function rollback() {
+    const names = task.rollbackOptions.map((item) => item.title).join(', ')
+    if (!window.confirm(`Delete only these unchanged, unpublished drafts created by this task?\n\n${names}`)) return
+    setBusy(true)
+    try {
+      await api(`/api/tasks/${task.id}/rollback`, { method: 'POST', body: JSON.stringify({}) })
+      window.dispatchEvent(new Event('nexus:changed'))
+      toast('Safe rollback completed · unpublished drafts removed')
+    } catch (e) { toast(e.message) } finally { setBusy(false) }
+  }
 
   if (!ref) {
     return <aside id="drawer" className="task-drawer" aria-hidden="true" />
@@ -53,8 +80,9 @@ export default function TaskDrawer({ task: ref, open, onClose }) {
             <Badge status={task.status} />
           </div>
           <div className="drawer-progress">
-            <span></span>
+            <span style={{ width: `${task.progress?.percent ?? 0}%` }}></span>
           </div>
+          <div className="detail-row"><span>Steps complete</span><strong>{task.progress?.done ?? 0} of {task.progress?.total ?? task.steps.length}</strong></div>
           <div className="detail-row">
             <span>Agent</span>
             <strong>{task.agent}</strong>
@@ -72,13 +100,14 @@ export default function TaskDrawer({ task: ref, open, onClose }) {
           <h3>Execution steps</h3>
           {task.steps.length === 0 && <div className="event-time">No steps recorded yet.</div>}
           {task.steps.map((s) => (
-            <div className="audit-event" key={s.name}>
-              <span className="event-marker">
-                <Icon name={s.state === 'done' ? 'check' : 'clock'} />
+            <div className={'audit-event execution-trace ' + s.state} key={s.id}>
+              <span className={'event-marker trace-marker ' + s.state}>
+                <Icon name={s.state === 'done' ? 'check' : s.state === 'failed' ? 'close' : s.state === 'live' ? 'bolt' : 'clock'} />
               </span>
               <div>
-                <div className="event-title">{s.name}</div>
-                <div className="event-time">{s.time}</div>
+                <div className="event-title">{s.name}{s.attempt > 1 ? <span className="trace-attempt">Attempt {s.attempt}</span> : null}</div>
+                {s.detail ? <div className="trace-detail">{s.detail}</div> : null}
+                <div className="event-time">{s.state === 'live' ? `Running since ${s.startedAt || s.time}` : s.state === 'pending' ? 'Queued' : s.state === 'skipped' ? 'Skipped' : s.finishedAt || s.time}</div>
               </div>
             </div>
           ))}
@@ -91,7 +120,8 @@ export default function TaskDrawer({ task: ref, open, onClose }) {
             </div>
           </div>
         ) : null}
-        <div style={{ display: 'flex', gap: 8, marginTop: 15 }}>
+        {task.status === 'Failed' ? <div className="trace-recovery"><strong>Recovery</strong><p>{task.retryAvailable ? 'This failed step is safe to retry. Earlier completed steps will not run again.' : 'This step may have changed business data. Review the trace before deciding what to do next.'}</p></div> : null}
+        <div className="drawer-task-actions">
           <button className="btn" onClick={onClose}>
             Close
           </button>
@@ -106,16 +136,9 @@ export default function TaskDrawer({ task: ref, open, onClose }) {
           <button className="btn" onClick={() => navigate('/activity?task=' + task.id)}>
             Audit trail
           </button>
-          {['Failed', 'Rejected'].includes(task.status) && !task.workflowId ? (
-            <button
-              className="btn"
-              onClick={async () => {
-                if (await startTask(task.request)) onClose()
-              }}
-            >
-              <Icon name="refresh" /> Retry
-            </button>
-          ) : null}
+          {task.status === 'Failed' && task.retryAvailable ? <button className="btn primary" disabled={busy} onClick={retry}><Icon name="refresh" />{busy ? 'Retrying…' : 'Retry failed step'}</button> : null}
+          {['Failed', 'Rejected'].includes(task.status) && !task.workflowId && !task.retryAvailable ? <button className="btn" onClick={async () => { if (await startTask(task.request)) onClose() }}><Icon name="refresh" /> Start a new task</button> : null}
+          {task.rollbackOptions?.length ? <button className="btn danger" disabled={busy} onClick={rollback}><Icon name="undo" /> Roll back safe drafts</button> : null}
         </div>
       </div>
     </aside>

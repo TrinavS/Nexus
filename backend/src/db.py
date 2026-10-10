@@ -45,7 +45,11 @@ CREATE TABLE IF NOT EXISTS task_steps (
     state    TEXT NOT NULL,          -- done | live | pending | failed | skipped
     name     TEXT NOT NULL,
     detail   TEXT NOT NULL DEFAULT '',
-    at       TEXT
+    at       TEXT,
+    attempt  INTEGER NOT NULL DEFAULT 1,
+    retry_safe INTEGER NOT NULL DEFAULT 0,
+    started_at TEXT,
+    finished_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS approvals (
@@ -154,7 +158,8 @@ CREATE TABLE IF NOT EXISTS campaigns (
     created_at   TEXT NOT NULL,
     updated_at   TEXT NOT NULL,
     launched_at  TEXT,
-    completed_at TEXT
+    completed_at TEXT,
+    origin_task_id TEXT
 );
 
 CREATE TABLE IF NOT EXISTS enrollments (
@@ -204,7 +209,8 @@ CREATE TABLE IF NOT EXISTS webinars (
     updated_at   TEXT NOT NULL,
     published_at TEXT,
     started_at   TEXT,
-    ended_at     TEXT
+    ended_at     TEXT,
+    origin_task_id TEXT
 );
 
 CREATE TABLE IF NOT EXISTS webinar_registrants (
@@ -461,6 +467,12 @@ MIGRATIONS = [
     ("workflows", "trigger_kind", "TEXT"),      # automations: manual | webhook | schedule | event (NULL for the original inquiry workflows)
     ("workflows", "trigger_event", "TEXT"),
     ("workflows", "next_run_at", "TEXT"),
+    ("task_steps", "attempt", "INTEGER NOT NULL DEFAULT 1"),
+    ("task_steps", "retry_safe", "INTEGER NOT NULL DEFAULT 0"),
+    ("task_steps", "started_at", "TEXT"),
+    ("task_steps", "finished_at", "TEXT"),
+    ("campaigns", "origin_task_id", "TEXT"),
+    ("webinars", "origin_task_id", "TEXT"),
 ]
 
 

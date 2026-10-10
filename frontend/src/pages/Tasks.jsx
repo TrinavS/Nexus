@@ -21,7 +21,7 @@ export default function Tasks() {
   if (search.trim()) params.set('q', search.trim())
   if (filter !== 'All statuses') params.set('status', filter)
   if (agent) params.set('agent', agent)
-  const { data, loading, error } = useApi('/api/tasks/?' + params)
+  const { data, loading, error } = useApi('/api/tasks/?' + params, { until: () => false, intervalMs: 5000 })
   const filtered = data?.tasks ?? []
 
   return (
@@ -29,7 +29,7 @@ export default function Tasks() {
       <PageHeading
         eyebrow="OPERATIONS"
         title="Task monitor"
-        desc="Search, inspect, and retry work across your AI agents."
+        desc="Monitor live runs, follow each execution trace, and recover safely when a step fails."
       >
         <a className="btn" href={`/api/tasks/export?${params}`} download>
           <Icon name="file" /> Export CSV
@@ -71,6 +71,7 @@ export default function Tasks() {
                 <th>AGENT</th>
                 <th>CREATED BY</th>
                 <th>STATUS</th>
+                <th>PROGRESS</th>
                 <th>STARTED AT</th>
                 <th>ACTIONS</th>
               </tr>
@@ -78,13 +79,13 @@ export default function Tasks() {
             <tbody>
               {loading || error ? (
                 <tr>
-                  <td colSpan={6} style={{ textAlign: 'center', padding: 36, color: '#9097a5' }}>
+                  <td colSpan={7} style={{ textAlign: 'center', padding: 36, color: '#9097a5' }}>
                     {error ? 'Couldn’t reach the Nexus backend: ' + error : 'Loading…'}
                   </td>
                 </tr>
               ) : filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={6} style={{ textAlign: 'center', padding: 36, color: '#9097a5' }}>
+                  <td colSpan={7} style={{ textAlign: 'center', padding: 36, color: '#9097a5' }}>
                     {search || filter !== 'All statuses'
                       ? 'No tasks match these filters. Try another search.'
                       : 'No tasks yet. Start one from the Dashboard or the Command Center and it will show up here.'}
@@ -99,6 +100,7 @@ export default function Tasks() {
                     <td>
                       <Badge status={t.status} />
                     </td>
+                    <td><div className="task-list-progress"><div><span>{t.progress?.done ?? 0}/{t.progress?.total ?? 0}</span><small>{t.progress?.percent ?? 0}%</small></div><i><b style={{ width: `${t.progress?.percent ?? 0}%` }} /></i></div></td>
                     <td>{t.started}</td>
                     <td>
                       <button

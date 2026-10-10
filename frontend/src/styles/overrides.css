@@ -19,6 +19,28 @@ a.nav-item.active {
 .timeline-step.skipped .step-name,.timeline-step.skipped .step-detail{color:#b8bdc7;text-decoration:line-through}
 .btn:disabled{opacity:.5;cursor:default}
 
+/* Execution traces and recovery actions */
+.task-list-progress{width:82px;display:grid;gap:4px}
+.task-list-progress>div{display:flex;justify-content:space-between;gap:5px;color:#667080;font-size:8px}
+.task-list-progress small{color:#9aa0ad;font-size:7px}
+.task-list-progress>i{height:4px;border-radius:99px;background:#edeef3;overflow:hidden}
+.task-list-progress>i>b{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#9a8aff,#7357ff);transition:width .2s}
+.execution-trace{align-items:flex-start}
+.trace-marker.done{background:#e9f7f0;color:#21865f}
+.trace-marker.live{background:#efecff;color:#7357ff;box-shadow:0 0 0 3px #f3f0ff}
+.trace-marker.failed{background:#fff0f1;color:#c64b5d}
+.trace-marker.skipped{background:#f1f2f5;color:#8a92a0}
+.trace-detail{margin-top:4px;color:#737b89;font-size:8px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.trace-attempt{display:inline-flex;margin-left:7px;padding:2px 5px;border-radius:99px;background:#f1efff;color:#6e58d4;font-size:7px;font-weight:650;vertical-align:middle}
+.trace-recovery{margin-top:12px;padding:11px 12px;border:1px solid #f1d8d9;border-radius:10px;background:#fff7f6}
+.trace-recovery>strong{color:#8b3942;font-size:9px}
+.trace-recovery>p{margin:5px 0 0;color:#887477;font-size:8px;line-height:1.5}
+.drawer-task-actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:15px}
+.drawer-task-actions .btn{font-size:9px}
+.command-recovery{border-color:#e7e0ff;background:#faf9ff}
+.command-recovery>strong{color:#5c4bc0}
+.command-recovery>p{color:#78728f;margin-bottom:8px}
+
 /* AI business agent panels (Command Center) */
 .ag-grow{flex:1;min-width:0}
 .ag-group{margin-bottom:14px}

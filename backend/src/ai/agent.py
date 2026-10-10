@@ -16,6 +16,11 @@ from .planner import make_plan
 from ..workflows.tools import WF_TOOLS
 from .tools import TOOLS
 
+SAFE_RETRY_TOOLS = {
+    "get_invoice", "search_leads", "search_vendors", "summarize_approvals", "query_crm", "query_billing",
+    "query_marketing", "query_webinars", "query_inbox", "answer_question", "respond",
+}
+
 
 def start_task(app, task_id):
     """Plan (unless the task already has a plan, e.g. a workflow run) and execute."""
@@ -31,13 +36,15 @@ def _spawn(app, task_id, mode, **kw):
     threading.Thread(target=_run, args=(app, task_id, mode), kwargs=kw, daemon=True, name=f"task-{task_id}").start()
 
 
-def _run(app, task_id, mode, approved=True, decided_by=""):
+def _run(app, task_id, mode, approved=True, decided_by="", start=0):
     db = connect(app.config["DATABASE_PATH"])
     try:
         if mode == "plan":
             if _task(db, task_id)["plan_json"] is None:
                 _plan(db, app, task_id)
             _execute(db, app, task_id, 0)
+        elif mode == "retry":
+            _execute(db, app, task_id, start)
         else:
             _resume(db, app, task_id, approved, decided_by)
     except Exception as e:  # last resort: never leave a task spinning forever
@@ -82,7 +89,8 @@ def _audit(db, task_id, actor, agent, action, target, result, detail, icon="chec
 def _fail(db, task_id, message):
     task = _task(db, task_id)
     agent = _agent_of(task)
-    db.execute("UPDATE task_steps SET state = 'failed', at = ? WHERE task_id = ? AND state = 'live'", (now_iso(), task_id))
+    now = now_iso()
+    db.execute("UPDATE task_steps SET state = 'failed', at = ?, finished_at = ? WHERE task_id = ? AND state = 'live'", (now, now, task_id))
     _status(db, task_id, "Failed")
     _say(db, task_id, f"**I couldn’t finish this task.**\n{message}")
     _audit(db, task_id, agent, agent, "Task failed", task["name"], "Failed", message, "file")
@@ -162,7 +170,10 @@ def _execute(db, app, task_id, start):
         off = connectors.switched_off(db, s["tool"])
         if off:  # don't ask a manager to approve something that can't run
             reason = connectors.off_message(off)
-            db.execute("UPDATE task_steps SET state = 'failed', detail = ?, at = ? WHERE task_id = ? AND plan_index = ?", (reason, now_iso(), task_id, i))
+            now = now_iso()
+            db.execute("UPDATE task_steps SET state = 'failed', detail = ?, at = ?, finished_at = ?, retry_safe = 1 "
+                       "WHERE id = (SELECT id FROM task_steps WHERE task_id = ? AND plan_index = ? ORDER BY id DESC LIMIT 1)",
+                       (reason, now, now, task_id, i))
             db.commit()
             return _fail(db, task_id, f"“{s['name']}” can't run. {reason}")
 
@@ -171,8 +182,9 @@ def _execute(db, app, task_id, start):
             if decision:
                 return _request_approval(db, task, i, s, decision, ctx)
 
-        row = db.execute("SELECT id FROM task_steps WHERE task_id = ? AND plan_index = ?", (task_id, i)).fetchone()
-        db.execute("UPDATE task_steps SET state = 'live' WHERE id = ?", (row["id"],))
+        row = db.execute("SELECT id FROM task_steps WHERE task_id = ? AND plan_index = ? ORDER BY id DESC LIMIT 1", (task_id, i)).fetchone()
+        started = now_iso()
+        db.execute("UPDATE task_steps SET state = 'live', started_at = ?, at = ?, retry_safe = 0 WHERE id = ?", (started, started, row["id"]))
         db.commit()
         time.sleep(app.config["STEP_DELAY"])
 
@@ -181,11 +193,14 @@ def _execute(db, app, task_id, start):
                 result = _tool(s["tool"]).fn(s["args"], ctx, db)
         except Exception as e:
             message = getattr(e, "description", None) or str(e)   # an HTTPException's `str` includes "402 Payment Required:"
-            db.execute("UPDATE task_steps SET state = 'failed', detail = ?, at = ? WHERE id = ?", (message, now_iso(), row["id"]))
+            finished = now_iso()
+            db.execute("UPDATE task_steps SET state = 'failed', detail = ?, at = ?, finished_at = ?, retry_safe = ? WHERE id = ?",
+                       (message, finished, finished, int(s["tool"] in SAFE_RETRY_TOOLS), row["id"]))
             _save_ctx(db, task_id, ctx)
             return _fail(db, task_id, f"“{s['name']}” failed: {message}")
 
-        db.execute("UPDATE task_steps SET state = 'done', detail = ?, at = ? WHERE id = ?", (result, now_iso(), row["id"]))
+        finished = now_iso()
+        db.execute("UPDATE task_steps SET state = 'done', detail = ?, at = ?, finished_at = ? WHERE id = ?", (result, finished, finished, row["id"]))
         _audit(db, task_id, agent, agent, s["name"], task["name"], "Success", result, _tool(s["tool"]).icon, audit.tool_category(s["tool"]))
 
         # A condition step can skip the next N steps; the skip is remembered so a resumed run honours it.
@@ -203,7 +218,7 @@ def _request_approval(db, task, index, step, decision, ctx):
     if step["tool"] in GATE_TOOLS:  # the step is the approval point itself: pause it in place
         db.execute("UPDATE task_steps SET state = 'live', detail = ? WHERE task_id = ? AND plan_index = ?", (decision.reason, tid, index))
     else:
-        row = db.execute("SELECT position FROM task_steps WHERE task_id = ? AND plan_index = ?", (tid, index)).fetchone()
+        row = db.execute("SELECT position FROM task_steps WHERE task_id = ? AND plan_index = ? ORDER BY id DESC LIMIT 1", (tid, index)).fetchone()
         db.execute("UPDATE task_steps SET position = position + 1 WHERE task_id = ? AND position >= ?", (tid, row["position"]))
         db.execute("INSERT INTO task_steps (task_id, position, plan_index, state, name, detail) VALUES (?,?,?,?,?,?)",
                    (tid, row["position"], None, "live", "Human approval", decision.reason))
@@ -264,3 +279,42 @@ def _finish(db, task_id, agent, plan):
     db.execute("UPDATE agents SET tasks_count = tasks_count + 1, last_active = ? WHERE name = ?", (now_iso(), agent))
     _status(db, task_id, "Completed")
     _say(db, task_id, reply)
+
+
+def retry_task(app, task_id, by):
+    """Retry only the failed step, and only when repeating it is known to be safe."""
+    db = connect(app.config["DATABASE_PATH"])
+    start = None
+    attempt = None
+    try:
+        task = _task(db, task_id)
+        if task is None:
+            raise LookupError("Task not found")
+        if task["status"] != "Failed":
+            raise ValueError("Only a failed task can be retried.")
+        if task["workflow_id"]:
+            raise ValueError("Workflow runs use their workflow retry controls.")
+        if not task["plan_json"]:
+            raise ValueError("This task has no saved plan to resume.")
+        failed = db.execute("SELECT * FROM task_steps WHERE task_id = ? AND state = 'failed' AND plan_index IS NOT NULL "
+                            "ORDER BY id DESC LIMIT 1", (task_id,)).fetchone()
+        if failed is None:
+            raise ValueError("There is no failed plan step to retry.")
+        plan = json.loads(task["plan_json"])
+        start = failed["plan_index"]
+        step = plan["steps"][start]
+        if not failed["retry_safe"] and step["tool"] not in SAFE_RETRY_TOOLS:
+            raise ValueError("This step may have changed business data. Review its trace, then start a fresh task if another attempt is appropriate.")
+        now = now_iso()
+        if not db.execute("UPDATE tasks SET status = 'In Progress', updated_at = ? WHERE id = ? AND status = 'Failed'", (now, task_id)).rowcount:
+            raise ValueError("The task changed state. Refresh and try again.")
+        attempt = failed["attempt"] + 1
+        db.execute("INSERT INTO task_steps (task_id, position, plan_index, state, name, detail, attempt) VALUES (?,?,?,?,?,?,?)",
+                   (task_id, failed["position"], start, "pending", failed["name"], f"Retry attempt {attempt}", attempt))
+        db.commit()
+        _say(db, task_id, f"**Retrying step {start + 1}** · {failed['name']} (attempt {attempt}). Earlier completed steps were left as-is.")
+        _audit(db, task_id, by, _agent_of(task), "Task step retried", failed["name"], "Started", f"Attempt {attempt} · restarted at the failed step", "refresh", "action")
+    finally:
+        db.close()
+    _spawn(app, task_id, "retry", start=start)
+    return {"ok": True, "attempt": attempt, "step": start}
