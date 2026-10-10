@@ -1,20 +1,27 @@
 import csv
 import io
+import json
 
 from flask import Blueprint, Response, abort, current_app, request
 
-from .. import audit, billing
-from ..ai.agent import start_task
+from .. import audit, billing, marketing, webinars
+from ..ai.agent import SAFE_RETRY_TOOLS, retry_task, start_task
 from ..db import get_db
 from ..ids import next_task_id
 from ..timefmt import clock_label, clock_seconds, day_label, now_iso
 
 tasks_bp = Blueprint("tasks", __name__, url_prefix="/api/tasks")
 
-_SELECT = "SELECT t.*, COALESCE(a.name, 'Nexus Agent') AS agent FROM tasks t LEFT JOIN agents a ON a.id = t.agent_id"
+_SELECT = ("SELECT t.*, COALESCE(a.name, 'Nexus Agent') AS agent, "
+           "(SELECT COUNT(DISTINCT s.plan_index) FROM task_steps s WHERE s.task_id = t.id AND s.plan_index IS NOT NULL) AS total_steps, "
+           "(SELECT COUNT(DISTINCT s.plan_index) FROM task_steps s WHERE s.task_id = t.id AND s.plan_index IS NOT NULL AND s.state IN ('done', 'skipped')) AS done_steps "
+           "FROM tasks t LEFT JOIN agents a ON a.id = t.agent_id")
 
 
 def serialize_task(r):
+    keys = r.keys()
+    total = r["total_steps"] if "total_steps" in keys else 0
+    done = r["done_steps"] if "done_steps" in keys else 0
     return {
         "id": r["id"],
         "name": r["name"],
@@ -23,6 +30,7 @@ def serialize_task(r):
         "status": r["status"],
         "started": day_label(r["started_at"]),
         "updated": day_label(r["updated_at"]),
+        "progress": {"done": done, "total": total, "percent": round(done * 100 / total) if total else 0},
     }
 
 
@@ -68,24 +76,69 @@ def get_task(task_id):
     row = db.execute(_SELECT + " WHERE t.id = ?", (task_id,)).fetchone()
     if row is None:
         abort(404, "Task not found")
-    steps = db.execute("SELECT * FROM task_steps WHERE task_id = ? ORDER BY position", (task_id,)).fetchall()
+    steps = db.execute("SELECT * FROM task_steps WHERE task_id = ? ORDER BY position, id", (task_id,)).fetchall()
     messages = db.execute("SELECT * FROM task_messages WHERE task_id = ? ORDER BY id", (task_id,)).fetchall()
+    failed = db.execute("SELECT * FROM task_steps WHERE task_id = ? AND state = 'failed' AND plan_index IS NOT NULL ORDER BY id DESC LIMIT 1", (task_id,)).fetchone()
+    retry_available = False
+    if row["status"] == "Failed" and failed and row["plan_json"] and not row["workflow_id"]:
+        plan = json.loads(row["plan_json"])
+        tool = plan["steps"][failed["plan_index"]]["tool"]
+        retry_available = bool(failed["retry_safe"] or tool in SAFE_RETRY_TOOLS)
     return {
         **serialize_task(row),
         "request": row["request"],
         "workflowId": row["workflow_id"],
         "output": row["output"],
+        "progress": {"done": row["done_steps"], "total": row["total_steps"],
+                     "percent": round(row["done_steps"] * 100 / row["total_steps"]) if row["total_steps"] else 0},
+        "retryAvailable": retry_available,
+        "rollbackOptions": _rollback_options(db, row),
         "messages": [{"role": m["role"], "content": m["content"], "time": clock_label(m["created_at"])} for m in messages],
         "steps": [
             {
+                "id": s["id"],
                 "state": s["state"],
                 "name": s["name"],
                 "detail": s["detail"],
+                "attempt": s["attempt"],
+                "retrySafe": bool(s["retry_safe"]),
+                "startedAt": clock_seconds(s["started_at"]) if s["started_at"] else None,
+                "finishedAt": clock_seconds(s["finished_at"]) if s["finished_at"] else None,
                 "time": clock_seconds(s["at"]) if s["at"] else ("Waiting" if s["state"] == "live" else "Pending"),
             }
             for s in steps
         ],
     }
+
+
+def _rollback_options(db, task):
+    if task["workflow_id"] or task["status"] not in ("Failed", "Completed") or not task["ctx_json"]:
+        return []
+    ctx = json.loads(task["ctx_json"] or "{}")
+    options = []
+    if ctx.get("campaign_id"):
+        campaign = db.execute("SELECT * FROM campaigns WHERE id = ?", (ctx["campaign_id"],)).fetchone()
+        snapshot = ctx.get("campaign_snapshot") or {}
+        unchanged = all(key in snapshot and campaign and campaign[key] == snapshot[key]
+                        for key in ("name", "goal", "audience_json", "steps_json"))
+        if campaign and campaign["origin_task_id"] == task["id"] and campaign["status"] == "draft" and unchanged \
+                and not campaign["approval_id"] and not campaign["review_note"] and not campaign["launched_at"]:
+            enrollments = db.execute("SELECT COUNT(*) FROM enrollments WHERE campaign_id = ?", (campaign["id"],)).fetchone()[0]
+            sends = db.execute("SELECT COUNT(*) FROM marketing_messages WHERE campaign_id = ?", (campaign["id"],)).fetchone()[0]
+            if not enrollments and not sends:
+                options.append({"type": "campaign", "id": campaign["id"], "title": campaign["name"], "safe": True})
+    if ctx.get("webinar_id"):
+        webinar = db.execute("SELECT * FROM webinars WHERE id = ?", (ctx["webinar_id"],)).fetchone()
+        snapshot = ctx.get("webinar_snapshot") or {}
+        unchanged = all(key in snapshot and webinar and webinar[key] == snapshot[key]
+                        for key in ("title", "description", "agenda", "host", "start_at", "duration_min", "capacity"))
+        if webinar and webinar["origin_task_id"] == task["id"] and webinar["status"] == "draft" and unchanged \
+                and not webinar["published_at"] and not webinar["started_at"] and not webinar["ended_at"]:
+            attendees = db.execute("SELECT COUNT(*) FROM webinar_registrants WHERE webinar_id = ?", (webinar["id"],)).fetchone()[0]
+            emails = db.execute("SELECT COUNT(*) FROM webinar_emails WHERE webinar_id = ?", (webinar["id"],)).fetchone()[0]
+            if not attendees and not emails:
+                options.append({"type": "webinar", "id": webinar["id"], "title": webinar["title"], "safe": True})
+    return options
 
 
 @tasks_bp.post("/")
@@ -109,3 +162,45 @@ def create_task():
 
     start_task(current_app._get_current_object(), task_id)
     return get_task(task_id), 201
+
+
+@tasks_bp.post("/<task_id>/retry")
+def retry(task_id):
+    try:
+        result = retry_task(current_app._get_current_object(), task_id, current_app.config["CURRENT_USER"])
+    except LookupError as e:
+        abort(404, str(e))
+    except ValueError as e:
+        abort(409, str(e))
+    return result, 202
+
+
+@tasks_bp.post("/<task_id>/rollback")
+def rollback(task_id):
+    db = get_db()
+    task = db.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    if task is None:
+        abort(404, "Task not found")
+    options = _rollback_options(db, task)
+    if not options:
+        abort(409, "There are no unchanged, unpublished drafts from this task that can be safely rolled back.")
+    user, removed = current_app.config["CURRENT_USER"], []
+    for item in options:
+        fresh_task = db.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        if not any(current["type"] == item["type"] and current["id"] == item["id"]
+                   for current in _rollback_options(db, fresh_task)):
+            abort(409, "A draft changed while rollback was starting. Refresh the task and review the available actions.")
+        if item["type"] == "campaign":
+            marketing.delete(db, marketing.get(db, item["id"]), user)
+        else:
+            webinar = db.execute("SELECT * FROM webinars WHERE id = ?", (item["id"],)).fetchone()
+            webinars.delete(db, webinar, user)
+        removed.append(f"{item['type']} draft “{item['title']}”")
+    ctx = json.loads(task["ctx_json"] or "{}")
+    ctx["rolled_back"] = removed
+    db.execute("UPDATE tasks SET ctx_json = ?, updated_at = ? WHERE id = ?", (json.dumps(ctx), now_iso(), task_id))
+    db.execute("INSERT INTO task_messages (task_id, role, content, created_at) VALUES (?,?,?,?)",
+               (task_id, "agent", "**Safe rollback complete.**\n" + "\n".join(f"Removed {item}." for item in removed), now_iso()))
+    db.commit()
+    audit.log(db, user, "Nexus", "Safe rollback completed", task["name"], "Success", "; ".join(removed), "undo", task_id, "action")
+    return get_task(task_id)

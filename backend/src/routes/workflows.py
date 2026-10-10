@@ -241,7 +241,10 @@ def list_runs(workflow_id):
         rows = get_db().execute("SELECT * FROM workflow_runs WHERE workflow_id = ? ORDER BY id DESC LIMIT ?", (workflow_id, limit)).fetchall()
         return {"runs": [automation.serialize_run(r) for r in rows]}
     rows = get_db().execute(
-        "SELECT t.*, COALESCE(a.name, 'Nexus Agent') AS agent FROM tasks t LEFT JOIN agents a ON a.id = t.agent_id "
+        "SELECT t.*, COALESCE(a.name, 'Nexus Agent') AS agent, "
+        "(SELECT COUNT(DISTINCT s.plan_index) FROM task_steps s WHERE s.task_id = t.id AND s.plan_index IS NOT NULL) AS total_steps, "
+        "(SELECT COUNT(DISTINCT s.plan_index) FROM task_steps s WHERE s.task_id = t.id AND s.plan_index IS NOT NULL AND s.state IN ('done', 'skipped')) AS done_steps "
+        "FROM tasks t LEFT JOIN agents a ON a.id = t.agent_id "
         "WHERE t.workflow_id = ? ORDER BY t.started_at DESC, t.id DESC LIMIT ?", (workflow_id, limit)).fetchall()
     return {"runs": [serialize_task(r) for r in rows]}
 

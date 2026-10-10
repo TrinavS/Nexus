@@ -276,8 +276,10 @@ def create_campaign_draft(args, ctx, db):
         if not crm.match_stage(stage):
             raise ValueError(f"“{stage}” isn't a pipeline stage. Use one of: {', '.join(crm.STAGES)}.")
         aud["stages"] = [crm.match_stage(stage)]
-    campaign_id = marketing.create(db, name, goal, steps, aud, "Sales Agent")
+    campaign_id = marketing.create(db, name, goal, steps, aud, "Sales Agent", origin_task_id=ctx.get("task_id"))
     ctx["campaign_id"] = campaign_id
+    campaign = marketing.get(db, campaign_id)
+    ctx["campaign_snapshot"] = {key: campaign[key] for key in ("name", "goal", "audience_json", "steps_json")}
     who = f" for contacts in “{aud['stages'][0]}”" if stage else ""
     return f"Draft “{name}” created{who} with {len(steps)} emails ({by}). Review it and launch it on the Marketing page; launching needs a manager’s approval."
 
@@ -291,8 +293,10 @@ def create_webinar_draft(args, ctx, db):
     description, agenda, by = webinars.draft_copy(db, topic)
     start = (datetime.now() + timedelta(days=7)).replace(hour=10, minute=0, second=0, microsecond=0)
     wid = webinars.create(db, {"title": title, "description": description, "agenda": agenda, "startAt": start.isoformat(),
-                               "durationMin": 45, "capacity": min(100, webinars.attendee_cap(db))}, "Sales Agent")
+                               "durationMin": 45, "capacity": min(100, webinars.attendee_cap(db))}, "Sales Agent", origin_task_id=ctx.get("task_id"))
     ctx["webinar_id"] = wid
+    webinar = webinars.get(db, wid)
+    ctx["webinar_snapshot"] = {key: webinar[key] for key in ("title", "description", "agenda", "host", "start_at", "duration_min", "capacity")}
     return f"Draft “{title}” created for {start.strftime('%b')} {start.day} at 10:00 AM ({by}). Review the details and publish it on the Webinars page."
 
 

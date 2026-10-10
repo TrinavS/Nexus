@@ -7,6 +7,8 @@ import PageHeading from '../components/ui/PageHeading'
 import { useApi } from '../hooks/useApi'
 import { useMe } from '../hooks/useMe'
 import { useStartTask } from '../hooks/useStartTask'
+import { api } from '../api'
+import { useToast } from '../context/toast'
 import Rich from '../utils/rich'
 
 // The task is done changing by itself once it finishes or waits for a person.
@@ -52,10 +54,10 @@ function Timeline({ steps, awaiting }) {
       {steps.map((s, i) => {
         const cls = s.state === 'done' ? 'done' : s.state === 'live' ? 'live' : s.state
         return (
-          <div className={'timeline-step ' + cls} key={i}>
+          <div className={'timeline-step ' + cls} key={s.id ?? i}>
             <div className="step-dot">{s.state === 'done' ? <Icon name="check" size={9} /> : null}</div>
             <div className="step-text">
-              <div className="step-name">{s.name}</div>
+              <div className="step-name">{s.name}{s.attempt > 1 ? <span className="trace-attempt">Attempt {s.attempt}</span> : null}</div>
               <div className="step-detail">{s.detail}</div>
               {awaiting && s.state === 'live' ? <div className="step-state">Needs your review</div> : null}
             </div>
@@ -70,18 +72,40 @@ function Timeline({ steps, awaiting }) {
 export default function CommandCenter() {
   const navigate = useNavigate()
   const startTask = useStartTask()
+  const toast = useToast()
   const me = useMe()
   const [params] = useSearchParams()
   const taskId = params.get('task')
   const { data: task, error } = useApi(taskId ? '/api/tasks/' + taskId : null, { until: (t) => SETTLED.includes(t.status) })
   const [followUp, setFollowUp] = useState('')
+  const [recoveryBusy, setRecoveryBusy] = useState(false)
 
   async function send() {
     if (await startTask(followUp)) setFollowUp('')
   }
 
+  async function retryFailedStep() {
+    setRecoveryBusy(true)
+    try {
+      await api(`/api/tasks/${task.id}/retry`, { method: 'POST', body: JSON.stringify({}) })
+      window.dispatchEvent(new Event('nexus:changed'))
+      toast('Retrying from the failed step · completed steps were kept')
+    } catch (e) { toast(e.message) } finally { setRecoveryBusy(false) }
+  }
+
+  async function rollbackSafeDrafts() {
+    const titles = (task?.rollbackOptions ?? []).map((item) => item.title).join(', ')
+    if (!window.confirm(`Delete only these unchanged, unpublished drafts created by this task?\n\n${titles}`)) return
+    setRecoveryBusy(true)
+    try {
+      await api(`/api/tasks/${task.id}/rollback`, { method: 'POST', body: JSON.stringify({}) })
+      window.dispatchEvent(new Event('nexus:changed'))
+      toast('Safe rollback completed · unpublished drafts removed')
+    } catch (e) { toast(e.message) } finally { setRecoveryBusy(false) }
+  }
+
   const running = task && !SETTLED.includes(task.status)
-  const doneSteps = task ? task.steps.filter((s) => s.state === 'done').length : 0
+  const doneSteps = task?.progress?.done ?? 0
   const awaiting = task?.status === 'Awaiting approval'
 
   return (
@@ -190,7 +214,7 @@ export default function CommandCenter() {
                   <p>Each step is visible and auditable</p>
                 </div>
                 <span style={{ fontSize: 8, color: '#777f8e' }}>
-                  {doneSteps} of {task.steps.length} steps
+                  {doneSteps} of {task.progress?.total ?? task.steps.length} steps
                 </span>
               </div>
               {task.steps.length === 0 ? <div style={{ color: '#9097a5', fontSize: 10 }}>Planning…</div> : <Timeline steps={task.steps} awaiting={awaiting} />}
@@ -217,14 +241,15 @@ export default function CommandCenter() {
               {task.status === 'Failed' ? (
                 <div className="summary-box" style={{ background: '#fff5f4', borderColor: '#f6d5d1' }}>
                   <strong style={{ color: '#b42318' }}>This task failed</strong>
-                  <p>See the chat for details. The failure was recorded in the audit log.</p>
+                  <p>Review the failed step and its trace. Earlier completed steps stay intact when a safe retry is available.</p>
                   {!task.workflowId ? (
-                    <button className="btn small" style={{ marginTop: 9 }} onClick={() => startTask(task.request)}>
-                      Retry as a new task
-                    </button>
+                    task.retryAvailable
+                      ? <button className="btn small" style={{ marginTop: 9 }} disabled={recoveryBusy} onClick={retryFailedStep}><Icon name="refresh" /> {recoveryBusy ? 'Retrying…' : 'Retry failed step'}</button>
+                      : <button className="btn small" style={{ marginTop: 9 }} onClick={() => startTask(task.request)}><Icon name="refresh" /> Start a new task</button>
                   ) : null}
                 </div>
               ) : null}
+              {task.rollbackOptions?.length ? <div className="trace-recovery command-recovery"><strong>Safe rollback available</strong><p>Only unchanged, unpublished drafts created by this run can be removed.</p><button className="btn danger small" disabled={recoveryBusy} onClick={rollbackSafeDrafts}><Icon name="undo" /> Roll back {task.rollbackOptions.length} draft{task.rollbackOptions.length === 1 ? '' : 's'}</button></div> : null}
             </>
           ) : (
             <>
