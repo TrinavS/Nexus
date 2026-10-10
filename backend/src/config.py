@@ -1,1 +1,30 @@
-# Initial commit
+import os
+from pathlib import Path
+
+ROOT_DIR = Path(__file__).resolve().parents[2]
+
+
+def _load_dotenv(path):
+    """Minimal .env reader; real environment variables win."""
+    if not path.exists():
+        return
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+
+
+_load_dotenv(ROOT_DIR / ".env")
+
+
+class Config:
+    PORT = int(os.getenv("PORT", "6050"))
+    SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-change-me")
+    DATABASE_PATH = os.getenv("DATABASE_PATH", str(ROOT_DIR / "backend" / "data" / "nexus.db"))
+    CORS_ORIGINS = [o.strip() for o in os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",") if o.strip()]
+
+    # Local LLM (used from step 3 onward)
+    OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
+    OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:7b")

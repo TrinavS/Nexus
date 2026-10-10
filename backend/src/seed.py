@@ -1,0 +1,131 @@
+"""Demo data mirroring the original frontend/src/data/*.js files."""
+from datetime import datetime, timedelta
+
+
+def _at(days_ago, hh, mm, ss=0):
+    d = datetime.now().replace(hour=hh, minute=mm, second=ss, microsecond=0) - timedelta(days=days_ago)
+    return d.isoformat(timespec="seconds")
+
+
+def _ago(minutes):
+    return (datetime.now() - timedelta(minutes=minutes)).isoformat(timespec="seconds")
+
+
+AGENTS = [
+    # name, type, status, icon, color, last_active, tasks_count
+    ("Sales Agent", "Lead research & follow-up", "Active", "users", "", _ago(2), 1284),
+    ("Finance Agent", "Invoices & expense operations", "Active", "dollar", "green", _ago(18), 846),
+    ("Procurement Agent", "Vendor sourcing & purchasing", "Idle", "file", "orange", _at(1, 16, 32), 392),
+    ("Scheduling Agent", "Calendar & meeting coordination", "Active", "calendar", "blue", _ago(6), 2106),
+]
+
+TASKS = [
+    # id, name, agent, created_by, status, started
+    ("NXS-2048", "Follow up with last week’s leads", "Sales Agent", "Sarah Chen", "In Progress", _at(0, 9, 42)),
+    ("NXS-2047", "Prepare Q3 expense summary", "Finance Agent", "Maya Patel", "Completed", _at(0, 9, 18)),
+    ("NXS-2046", "Schedule design review", "Scheduling Agent", "James Wilson", "Completed", _at(0, 8, 56)),
+    ("NXS-2045", "Refund request · INV-2084", "Finance Agent", "Sarah Chen", "Awaiting approval", _at(0, 8, 41)),
+    ("NXS-2044", "Find suppliers for packaging", "Procurement Agent", "Ava Thompson", "Failed", _at(1, 16, 32)),
+    ("NXS-2043", "Send renewal reminders", "Sales Agent", "James Wilson", "Completed", _at(1, 15, 9)),
+    ("NXS-2042", "Weekly pipeline digest", "Sales Agent", "Maya Patel", "Completed", _at(1, 11, 20)),
+]
+
+STEPS = {
+    "NXS-2048": [
+        ("done", "Checked CRM records", "Salesforce demo workspace searched", _at(0, 9, 42, 6)),
+        ("done", "Reviewed 12 leads", "12 records matched · 3 excluded by rules", _at(0, 9, 42, 8)),
+        ("done", "Drafted 9 emails", "Personalized drafts prepared for 9 leads", _at(0, 9, 42, 14)),
+        ("live", "Requested human approval", "Review required before emails are sent", None),
+        ("pending", "Sending emails", "Runs only after approval", None),
+    ],
+    "NXS-2045": [
+        ("done", "Retrieved invoice details", "INV-2084 read from demo billing", _at(0, 8, 41, 2)),
+        ("done", "Agent policy checked", "Refund amount exceeds $1,000 review threshold", _at(0, 8, 41, 4)),
+        ("live", "Requested human approval", "Manager review required", None),
+        ("pending", "Issuing refund", "Runs only after approval", None),
+    ],
+    "NXS-2044": [
+        ("done", "Supplier search started", "Packaging vendors", _at(1, 16, 32, 5)),
+        ("failed", "Supplier search failed", "Vendor directory timed out", _at(1, 16, 32, 20)),
+    ],
+}
+
+APPROVALS = [
+    # id, task, person, initials, agent, description, amount, requested, risk, context
+    (
+        "APR-1048", "NXS-2045", "Sarah Chen", "SC", "Finance Agent",
+        "Issue a refund to <strong>Northstar Studio</strong> for duplicate payment on invoice INV-2084.",
+        "$2,480.00", _at(0, 8, 41), "Medium",
+        "Two charges matched to the same invoice. Customer account verified in the demo CRM.",
+    ),
+    (
+        "APR-1045", None, "Maya Patel", "MP", "Sales Agent",
+        "Send a discounted annual renewal offer to <strong>Juniper Labs</strong> at 22% below list price.",
+        "$8,640 / yr", _at(0, 8, 12), "High",
+        "Discount exceeds the configured 15% limit. Draft and account history are available for review.",
+    ),
+]
+
+AUDIT = [
+    # ts, actor, agent, action, target, result, detail, icon
+    (_at(0, 9, 42, 15), "Sarah Chen", "Sales Agent", "Requested approval", "Outbound emails", "Pending", "Human review required before email delivery", "shield"),
+    (_at(0, 9, 42, 14), "Sales Agent", "Sales Agent", "Drafted emails", "9 lead records", "Success", "9 personalized drafts prepared · not sent", "mail"),
+    (_at(0, 9, 42, 8), "Sales Agent", "Sales Agent", "Search CRM records", "12 lead profiles", "Success", "Sales Agent searched 12 lead profiles", "users"),
+    (_at(0, 8, 41, 4), "Finance Agent", "Finance Agent", "Policy check", "Refund · INV-2084", "Review", "Refund amount exceeds $1,000 review threshold", "check"),
+    (_at(0, 8, 41, 2), "Finance Agent", "Finance Agent", "Read invoice", "INV-2084", "Success", "Finance Agent accessed INV-2084 in demo billing", "file"),
+    (_at(1, 16, 32, 20), "Procurement Agent", "Procurement", "Supplier search", "Packaging vendors", "Failed", "Vendor directory timed out", "file"),
+]
+
+INTEGRATIONS = [
+    # name, description, brand, icon, status, connected
+    ("Google Calendar", "Coordinate team schedules and create events.", "google", "calendar", "Connected · Demo state", 1),
+    ("Email", "Draft and organize business email safely.", "", "mail", "Not connected", 0),
+    ("Slack", "Send updates to your team channels.", "slack", "users", "Not connected", 0),
+    ("CRM", "Read and update customer records.", "", "chart", "Connected · Demo state", 1),
+    ("Stripe Test Mode", "Review invoices and prepare refunds in test mode.", "stripe", "dollar", "Test mode · Demo state", 1),
+]
+
+KNOWLEDGE = [
+    ("Sales playbook", "Approved · Updated Oct 8", "Lead qualification, tone, and follow-up guidelines", "book"),
+    ("Refund & returns policy", "Approved · Updated Oct 4", "Eligibility, thresholds, and escalation rules", "shield"),
+    ("Brand voice guide", "Approved · Updated Sep 28", "How Nexus drafts clear, helpful customer messages", "file"),
+]
+
+# Baselines for the dashboard tiles that aren't derived from live rows.
+METRICS = {"tasks_completed_month": 2847, "time_saved_hours": 186}
+
+
+def seed_if_empty(db):
+    if db.execute("SELECT COUNT(*) FROM agents").fetchone()[0]:
+        return
+
+    db.executemany(
+        "INSERT INTO agents (name, type, status, icon, color, last_active, tasks_count) VALUES (?,?,?,?,?,?,?)", AGENTS
+    )
+    agent_ids = {r["name"]: r["id"] for r in db.execute("SELECT id, name FROM agents")}
+
+    for tid, name, agent, by, status, started in TASKS:
+        db.execute(
+            "INSERT INTO tasks (id, name, agent_id, created_by, status, started_at, updated_at) VALUES (?,?,?,?,?,?,?)",
+            (tid, name, agent_ids[agent], by, status, started, started),
+        )
+    for tid, steps in STEPS.items():
+        for pos, (state, name, detail, at) in enumerate(steps):
+            db.execute(
+                "INSERT INTO task_steps (task_id, position, state, name, detail, at) VALUES (?,?,?,?,?,?)",
+                (tid, pos, state, name, detail, at),
+            )
+
+    db.executemany(
+        "INSERT INTO approvals (id, task_id, person, initials, agent, description, amount, requested_at, risk, context) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?)",
+        APPROVALS,
+    )
+    db.executemany(
+        "INSERT INTO audit_log (ts, actor, agent, action, target, result, detail, icon) VALUES (?,?,?,?,?,?,?,?)", AUDIT
+    )
+    db.executemany(
+        "INSERT INTO integrations (name, description, brand, icon, status, connected) VALUES (?,?,?,?,?,?)", INTEGRATIONS
+    )
+    db.executemany("INSERT INTO knowledge_sources (name, status, description, icon) VALUES (?,?,?,?)", KNOWLEDGE)
+    db.executemany("INSERT INTO metrics (key, value) VALUES (?,?)", METRICS.items())
