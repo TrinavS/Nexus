@@ -35,6 +35,7 @@ Rules:
 - A webinar to plan or draft: one create_webinar_draft step (agent Sales Agent) with the topic as query. It only drafts.
 - Questions about business data ("how many leads are in Negotiation?", "what is our plan usage?", "how is the spring campaign doing?", "any urgent conversations?") use the matching query_ tool (query_crm, query_billing, query_marketing, query_webinars, query_inbox), agent Nexus Agent. They only read. Pass the person, company or campaign in args.query, a pipeline stage in args.stage. Pipeline stages are exactly: {', '.join(crm.STAGES)}; leave stage out unless the request names one. Use only the steps the request needs: no extra lookup steps.
 - Adding a person to the CRM is one create_contact step (name, company, email, phone from the request). Creating an invoice is one create_invoice step (customer, amount).
+- When the user asks to assign or create a human follow-up task, use create_team_task with the stated title, owner, priority and due date. This creates a task in Team & Task Management and notifies the team.
 - A request that spans modules (for example "check who is in Proposal sent, then draft a campaign for them", or "add a contact and invoice them") is several steps in order, agent Nexus Agent. Read first, then act. Never invent a name, amount or email that the request or the recent conversation does not contain; if one is missing, use a respond step that asks for it.
 - A discounted offer to one account is a single send_discount_offer step. Do not use draft_emails or send_emails for it.
 

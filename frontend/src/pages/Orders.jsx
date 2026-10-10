@@ -3,6 +3,7 @@ import Icon from '../icons/Icon'
 import Metric from '../components/ui/Metric'
 import PageHeading from '../components/ui/PageHeading'
 import { useToast } from '../context/toast'
+import { useApi } from '../hooks/useApi'
 
 const STORAGE_KEY = 'nexus-order-operations-v1'
 const team = ['Jamie Lee', 'Ravi Shah', 'Mia Chen', 'Alex Morgan']
@@ -67,6 +68,8 @@ function Overlay({ title, subtitle, onClose, children, wide = false }) {
 
 export default function Orders() {
   const toast = useToast()
+  const { data: campaignsData } = useApi('/api/marketing/campaigns')
+  const campaigns = campaignsData?.campaigns ?? []
   const [data, setData] = useState(loadState)
   const [view, setView] = useState('Orders')
   const [query, setQuery] = useState('')
@@ -99,7 +102,8 @@ export default function Orders() {
       const product = data.products.find((item) => item.sku === line.sku)
       return { sku: product.sku, name: product.name, qty: Number(line.qty), price: Number(product.price) }
     })
-    setData((current) => ({ ...current, orders: [{ id, customer: values.customer, email: values.email, date: today(), status: 'New', payment: values.payment, billingSynced: false, assignee: '', source: values.source, items, shipment: null }, ...current.orders] }))
+    const campaign = campaigns.find((item) => String(item.id) === values.campaignId)
+    setData((current) => ({ ...current, orders: [{ id, customer: values.customer, email: values.email, date: today(), status: 'New', payment: values.payment, billingSynced: false, assignee: '', source: values.source, campaignId: campaign?.id || null, campaignName: campaign?.name || '', items, shipment: null }, ...current.orders] }))
     setModal('')
     setView('Orders')
     toast('Order ' + id + ' created.')
@@ -222,7 +226,7 @@ export default function Orders() {
         onToast={toast}
       /> : null}
 
-      {modal === 'new-order' ? <NewOrderModal products={data.products} onClose={() => setModal('')} onCreate={createOrder} /> : null}
+      {modal === 'new-order' ? <NewOrderModal products={data.products} campaigns={campaigns} onClose={() => setModal('')} onCreate={createOrder} /> : null}
       {modal === 'product' ? <ProductModal product={editProduct} onClose={() => setModal('')} onSave={saveProduct} /> : null}
       {modal === 'shipment' ? <ShipmentModal orders={data.orders.filter((order) => !order.shipment && !['Delivered', 'Cancelled'].includes(order.status))} selectedId={selectedId} onClose={() => setModal('')} onCreate={createShipment} /> : null}
       {modal === 'notify' ? <NotifyModal orders={selected ? [selected] : data.orders} onClose={() => setModal('')} onSend={sendUpdate} /> : null}
@@ -274,14 +278,15 @@ function OrderDrawer({ order, products, onClose, onAssign, onUpdate, onAdvance, 
   </div></aside></div>
 }
 
-function NewOrderModal({ products, onClose, onCreate }) {
+function NewOrderModal({ products, campaigns, onClose, onCreate }) {
   const [customer, setCustomer] = useState('')
   const [email, setEmail] = useState('')
   const [source, setSource] = useState('Online store')
   const [payment, setPayment] = useState('Pending')
+  const [campaignId, setCampaignId] = useState('')
   const [lines, setLines] = useState([{ sku: products[0]?.sku || '', qty: 1 }])
   const total = lines.reduce((sum, line) => sum + Number(products.find((product) => product.sku === line.sku)?.price || 0) * Number(line.qty || 0), 0)
-  return <Overlay title="Create order" subtitle="Add customer details and order line items." onClose={onClose}><form className="orders-form" onSubmit={(event) => { event.preventDefault(); onCreate({ customer, email, source, payment, items: lines }) }}><div className="orders-form-grid"><label>Customer name<input value={customer} onChange={(event) => setCustomer(event.target.value)} required placeholder="Taylor Brooks" /></label><label>Customer email<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required placeholder="name@example.com" /></label><label>Sales channel<select value={source} onChange={(event) => setSource(event.target.value)}><option>Online store</option><option>Wholesale</option><option>Retail</option><option>Manual entry</option></select></label><label>Payment status<select value={payment} onChange={(event) => setPayment(event.target.value)}><option>Pending</option><option>Paid</option></select></label></div><div className="orders-section-heading"><div><b>Line items</b><small>Choose catalogue products and quantities.</small></div><button className="link-btn" type="button" onClick={() => setLines([...lines, { sku: products[0]?.sku || '', qty: 1 }])}>＋ Add line</button></div>{lines.map((line, index) => <div className="orders-edit-line" key={index}><select value={line.sku} onChange={(event) => setLines(lines.map((item, i) => i === index ? { ...item, sku: event.target.value } : item))}>{products.map((product) => <option value={product.sku} key={product.sku}>{product.name} · {money(product.price)}</option>)}</select><input type="number" min="1" value={line.qty} aria-label="Quantity" onChange={(event) => setLines(lines.map((item, i) => i === index ? { ...item, qty: event.target.value } : item))} /><button className="orders-remove" type="button" onClick={() => setLines(lines.filter((_, i) => i !== index))}>×</button></div>)}<div className="orders-total"><b>Order total</b><b>{money(total)}</b></div><div className="orders-modal-actions"><button className="btn" type="button" onClick={onClose}>Cancel</button><button className="btn primary" type="submit" disabled={!products.length}>Create order</button></div></form></Overlay>
+  return <Overlay title="Create order" subtitle="Add customer details and order line items." onClose={onClose}><form className="orders-form" onSubmit={(event) => { event.preventDefault(); onCreate({ customer, email, source, payment, campaignId, items: lines }) }}><div className="orders-form-grid"><label>Customer name<input value={customer} onChange={(event) => setCustomer(event.target.value)} required placeholder="Taylor Brooks" /></label><label>Customer email<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required placeholder="name@example.com" /></label><label>Sales channel<select value={source} onChange={(event) => setSource(event.target.value)}><option>Online store</option><option>Wholesale</option><option>Retail</option><option>Manual entry</option></select></label><label>Payment status<select value={payment} onChange={(event) => setPayment(event.target.value)}><option>Pending</option><option>Paid</option></select></label><label className="span-two">Marketing campaign attribution<select value={campaignId} onChange={(event) => setCampaignId(event.target.value)}><option value="">No campaign attribution</option>{campaigns.map((campaign) => <option value={campaign.id} key={campaign.id}>{campaign.name}</option>)}</select></label></div><div className="orders-section-heading"><div><b>Line items</b><small>Choose catalogue products and quantities.</small></div><button className="link-btn" type="button" onClick={() => setLines([...lines, { sku: products[0]?.sku || '', qty: 1 }])}>＋ Add line</button></div>{lines.map((line, index) => <div className="orders-edit-line" key={index}><select value={line.sku} onChange={(event) => setLines(lines.map((item, i) => i === index ? { ...item, sku: event.target.value } : item))}>{products.map((product) => <option value={product.sku} key={product.sku}>{product.name} · {money(product.price)}</option>)}</select><input type="number" min="1" value={line.qty} aria-label="Quantity" onChange={(event) => setLines(lines.map((item, i) => i === index ? { ...item, qty: event.target.value } : item))} /><button className="orders-remove" type="button" onClick={() => setLines(lines.filter((_, i) => i !== index))}>×</button></div>)}<div className="orders-total"><b>Order total</b><b>{money(total)}</b></div><div className="orders-modal-actions"><button className="btn" type="button" onClick={onClose}>Cancel</button><button className="btn primary" type="submit" disabled={!products.length}>Create order</button></div></form></Overlay>
 }
 
 function ProductModal({ product, onClose, onSave }) {

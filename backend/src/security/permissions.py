@@ -21,13 +21,14 @@ MODULE_OF = {
     "query_marketing": "Marketing", "create_campaign_draft": "Marketing",
     "query_webinars": "Webinars", "create_webinar_draft": "Webinars",
     "query_inbox": "Inbox", "create_event": "Calendar", "search_vendors": "Procurement",
+    "create_team_task": "Team tasks",
 }
 
 _SPECIALISTS = {
-    "Sales Agent": {"search_leads", "create_contact", "draft_emails", "send_emails", "send_discount_offer", "create_campaign_draft", "create_webinar_draft"},
-    "Finance Agent": {"get_invoice", "issue_refund", "create_invoice", "summarize_approvals"},
-    "Procurement Agent": {"search_vendors"},
-    "Scheduling Agent": {"create_event"},
+    "Sales Agent": {"search_leads", "create_contact", "draft_emails", "send_emails", "send_discount_offer", "create_campaign_draft", "create_webinar_draft", "create_team_task"},
+    "Finance Agent": {"get_invoice", "issue_refund", "create_invoice", "summarize_approvals", "create_team_task"},
+    "Procurement Agent": {"search_vendors", "create_team_task"},
+    "Scheduling Agent": {"create_event", "create_team_task"},
 }
 AGENT_TOOLS = {a: tools | READ_TOOLS | CHAT_TOOLS for a, tools in _SPECIALISTS.items()}
 # The Nexus Agent is the cross-module assistant: it can use every tool, so one plan can span CRM, billing, marketing and webinars.

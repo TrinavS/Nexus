@@ -115,6 +115,7 @@ def dashboard_stats():
         "totalTasks": one("SELECT COUNT(*) FROM tasks"),
         "openTasks": one(f"SELECT COUNT(*) FROM tasks WHERE status IN {RUNNING}"),
         "pendingApprovals": one("SELECT COUNT(*) FROM approvals WHERE status = 'pending'"),
+        "pendingTeamApprovals": one("SELECT COUNT(*) FROM team_task_approvals WHERE status = 'pending'"),
         "unreadConversations": one("SELECT COUNT(*) FROM conversations WHERE unread > 0 AND status != 'resolved'"),
         "timeSavedMinutes": completed * minutes,
         "minutesPerTask": minutes,

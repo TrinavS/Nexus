@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 
 from flask import current_app
 
-from .. import billing, crm, events, marketing, webinars
+from .. import billing, crm, events, marketing, webinars, team as team_tasks
 from ..timefmt import ago, day_label, now_iso
 from . import llm
 from .ollama import OllamaError
@@ -203,6 +203,21 @@ def send_discount_offer(args, ctx, db):
 @tool("create_event", "calendar", "Create a calendar event. args: title, when")
 def create_event(args, ctx, db):
     return f"“{args.get('title') or 'Meeting'}” scheduled for {args.get('when') or 'next available slot'} (demo calendar)"
+
+
+@tool("create_team_task", "tasks", "Create an internal follow-up task for the human team. args: title, description, priority, due_at, assignee (active team member name). Use when an agent identifies work a person should own; task creation sends an in-app notification.")
+def create_team_task(args, ctx, db):
+    title = str(args.get("title") or "").strip()
+    if not title:
+        raise ValueError("A team task needs a clear title.")
+    agent = ctx.get("agent", "Nexus Agent")
+    task_id = team_tasks.create_task(
+        db, title=title, description=args.get("description", ""), priority=args.get("priority", "medium"),
+        due_at=args.get("due_at"), assignee=args.get("assignee"),
+        created_by=current_app.config["CURRENT_USER"], source=f"AI agent · {agent}",
+    )
+    ctx["team_task_id"] = task_id
+    return f"Team task #{task_id} created for {args.get('assignee') or 'the team'} · {args.get('priority', 'medium')} priority"
 
 
 @tool("search_vendors", "search", "Find suppliers. args: query")

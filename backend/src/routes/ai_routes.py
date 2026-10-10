@@ -44,6 +44,6 @@ def capabilities():
             "approval": _approval_rule(name, policy),
             "available": off is None, "unavailableReason": connectors.off_message(off) if off else "",
         })
-    order = ["CRM", "Billing", "Marketing", "Webinars", "Inbox", "Approvals", "Calendar", "Procurement", "General"]
+    order = ["CRM", "Billing", "Marketing", "Webinars", "Inbox", "Approvals", "Calendar", "Procurement", "Team tasks", "General"]
     out.sort(key=lambda c: (order.index(c["module"]), c["kind"] != "read", c["tool"]))
     return {"capabilities": out}

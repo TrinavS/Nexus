@@ -8,14 +8,14 @@ import { useApi } from '../../hooks/useApi'
 import { useMe } from '../../hooks/useMe'
 import { useSettings } from '../../hooks/useSettings'
 
-function Bell({ pending }) {
+function Bell({ pending, teamPending }) {
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
   const { data } = useApi('/api/notifications/', { until: () => false, intervalMs: 5000 })
   const items = data?.notifications ?? []
   const unread = data?.unread ?? 0
-  const badge = unread + pending
+  const badge = unread + pending + teamPending
 
   useEffect(() => {
     if (!open) return
@@ -74,7 +74,16 @@ function Bell({ pending }) {
               </span>
             </button>
           ) : null}
-          {items.length === 0 && !pending ? <div className="bell-empty">You’re all caught up.</div> : null}
+          {teamPending ? (
+            <button className="bell-item" role="menuitem" onClick={() => (setOpen(false), navigate('/team?view=approvals'))}>
+              <i className="bell-lvl warning" />
+              <span>
+                <b>{teamPending} team task approval{teamPending === 1 ? '' : 's'} waiting</b>
+                <small>Review the team approval queue</small>
+              </span>
+            </button>
+          ) : null}
+          {items.length === 0 && !pending && !teamPending ? <div className="bell-empty">You’re all caught up.</div> : null}
           {items.map((n) => (
             <button key={n.id} className={'bell-item' + (n.read ? ' read' : '')} role="menuitem" onClick={() => go(n)}>
               <i className={'bell-lvl ' + n.level} />
@@ -99,6 +108,7 @@ export default function Topbar() {
   const workspace = useSettings()?.values.workspace_name ?? 'Workspace'
   const { data: stats } = useApi('/api/dashboard/stats', { until: () => false, intervalMs: 5000 })
   const pending = stats?.pendingApprovals ?? 0
+  const teamPending = stats?.pendingTeamApprovals ?? 0
   const searchRef = useRef(null)
   const current = pages.find((p) => p.path === pathname) || pages[0]
 
@@ -138,7 +148,7 @@ export default function Topbar() {
           />
           <span style={{ fontSize: 8, color: '#a8adba' }}>⌘ K</span>
         </label>
-        <Bell pending={pending} />
+        <Bell pending={pending} teamPending={teamPending} />
         <button
           className="icon-btn"
           onClick={() => toast('Start on the Dashboard: describe a task, approve anything that pauses, and check Activity Logs.')}
