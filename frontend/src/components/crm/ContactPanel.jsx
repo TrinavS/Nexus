@@ -235,6 +235,18 @@ export default function ContactPanel({ id, stages, onClose }) {
                 </section>
               ) : null}
 
+              {c.teamTasks?.length ? (
+                <section>
+                  <h3>FOLLOW-UP TASKS</h3>
+                  {c.teamTasks.map((task) => (
+                    <div className="crm-task" key={task.id} onClick={() => navigate('/team?task=' + task.id)}>
+                      <span>{task.title}<span className="crm-sub" style={{ display: 'block' }}>{task.assignee ? `Assigned to ${task.assignee}` : 'Unassigned'}{task.dueAt ? ` · Due ${new Date(task.dueAt).toLocaleDateString()}` : ''}</span></span>
+                      <Badge status={task.status} />
+                    </div>
+                  ))}
+                </section>
+              ) : null}
+
               <section>
                 <h3>TIMELINE</h3>
                 <div className="crm-tl">

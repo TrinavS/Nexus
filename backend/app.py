@@ -25,6 +25,7 @@ from .src.routes.workspace import workspace_bp
 from .src.routes.analytics import analytics_bp
 from .src.routes.team import team_bp
 from .src.routes.inventory import inventory_bp
+from .src.routes.recovery import recovery_bp
 
 
 def create_app(config=None):
@@ -39,7 +40,7 @@ def create_app(config=None):
     if app.config["OLLAMA_WARMUP"]:
         threading.Thread(target=llm.warm_up, daemon=True, name="ollama-warmup").start()
 
-    for bp in (health_bp, ai_bp, agents_bp, tasks_bp, team_bp, approvals_bp, audit_bp, workspace_bp, workflows_bp, crm_bp, billing_bp, marketing_bp, settings_bp, webinars_bp, public_bp, inbox_bp, inbox_public_bp, notifications_bp, analytics_bp, inventory_bp):
+    for bp in (health_bp, ai_bp, agents_bp, tasks_bp, team_bp, approvals_bp, audit_bp, workspace_bp, workflows_bp, crm_bp, billing_bp, marketing_bp, settings_bp, webinars_bp, public_bp, inbox_bp, inbox_public_bp, notifications_bp, analytics_bp, inventory_bp, recovery_bp):
         app.register_blueprint(bp)
 
     if app.config["WORKFLOW_SCHEDULER"]:

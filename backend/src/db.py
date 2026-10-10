@@ -373,6 +373,7 @@ CREATE TABLE IF NOT EXISTS team_tasks (
     priority    TEXT NOT NULL DEFAULT 'medium',
     due_at      TEXT,
     assignee_id INTEGER REFERENCES team_members(id) ON DELETE SET NULL,
+    contact_id  INTEGER REFERENCES contacts(id) ON DELETE SET NULL,
     created_by  TEXT NOT NULL,
     source      TEXT NOT NULL DEFAULT 'Manual',
     created_at  TEXT NOT NULL,
@@ -381,6 +382,27 @@ CREATE TABLE IF NOT EXISTS team_tasks (
 );
 CREATE INDEX IF NOT EXISTS idx_team_tasks_status ON team_tasks(status, due_at);
 CREATE INDEX IF NOT EXISTS idx_team_tasks_assignee ON team_tasks(assignee_id, status);
+CREATE INDEX IF NOT EXISTS idx_team_tasks_contact ON team_tasks(contact_id, status);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_recovery_one_open_task ON team_tasks(contact_id)
+    WHERE contact_id IS NOT NULL AND source='Forgotten lead recovery' AND status IN ('todo','in_progress','in_review');
+
+CREATE TABLE IF NOT EXISTS forgotten_lead_rules (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    stage_days_json TEXT NOT NULL,
+    high_after_days INTEGER NOT NULL DEFAULT 14,
+    urgent_after_days INTEGER NOT NULL DEFAULT 30,
+    updated_by TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS forgotten_lead_states (
+    contact_id INTEGER PRIMARY KEY REFERENCES contacts(id) ON DELETE CASCADE,
+    status TEXT NOT NULL CHECK (status IN ('reviewed','dismissed','resolved')),
+    updated_by TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_forgotten_lead_states_status ON forgotten_lead_states(status, updated_at);
 
 CREATE TABLE IF NOT EXISTS team_task_comments (
     id         INTEGER PRIMARY KEY,
@@ -576,6 +598,7 @@ MIGRATIONS = [
     ("task_steps", "finished_at", "TEXT"),
     ("campaigns", "origin_task_id", "TEXT"),
     ("webinars", "origin_task_id", "TEXT"),
+    ("team_tasks", "contact_id", "INTEGER REFERENCES contacts(id) ON DELETE SET NULL"),
 ]
 
 

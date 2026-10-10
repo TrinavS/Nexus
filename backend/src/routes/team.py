@@ -82,6 +82,7 @@ def _task_data(row):
     return {
         "id": row["id"], "title": row["title"], "description": row["description"], "status": row["status"],
         "priority": row["priority"], "dueAt": row["due_at"], "assignee": assignee, "createdBy": row["created_by"],
+        "contactId": row["contact_id"],
         "source": row["source"], "createdAt": row["created_at"], "updatedAt": row["updated_at"],
         "completedAt": row["completed_at"], "commentsCount": row["comments_count"], "approvalStatus": row["approval_status"],
     }
@@ -196,7 +197,8 @@ def add_task():
     body = _body()
     try:
         task_id = create_task(get_db(), title=body.get("title"), description=body.get("description"), priority=body.get("priority"),
-                              due_at=body.get("dueAt"), assignee=body.get("assigneeId"), created_by=_user(), source="Manual")
+                              due_at=body.get("dueAt"), assignee=body.get("assigneeId"), created_by=_user(), source="Manual",
+                              contact_id=body.get("contactId"))
     except ValueError as e:
         abort(400, str(e))
     return _task(task_id), 201
@@ -241,9 +243,12 @@ def update_task(task_id):
         completed_at = now_iso()
     elif status != "done":
         completed_at = None
-    db.execute("UPDATE team_tasks SET title = ?, description = ?, status = ?, priority = ?, due_at = ?, assignee_id = ?, "
-               "updated_at = ?, completed_at = ? WHERE id = ?",
-               (title, description, status, priority, due_at, assignee_id, now_iso(), completed_at, task_id))
+    try:
+        db.execute("UPDATE team_tasks SET title = ?, description = ?, status = ?, priority = ?, due_at = ?, assignee_id = ?, "
+                   "updated_at = ?, completed_at = ? WHERE id = ?",
+                   (title, description, status, priority, due_at, assignee_id, now_iso(), completed_at, task_id))
+    except sqlite3.IntegrityError:
+        abort(409, "An open recovery follow-up task already exists for this lead.")
     db.commit()
     if assignee_id and assignee_id != current["assignee_id"]:
         member = db.execute("SELECT name FROM team_members WHERE id = ?", (assignee_id,)).fetchone()

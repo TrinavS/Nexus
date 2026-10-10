@@ -10,6 +10,7 @@ export const pages = [
   { id: 'orders', label: 'Orders & fulfilment', icon: 'file', path: '/orders' },
   { id: 'inventory', label: 'Inventory & warehouses', icon: 'inventory', path: '/inventory' },
   { id: 'crm', label: 'CRM', icon: 'users', path: '/crm' },
+  { id: 'recovery', label: 'Forgotten leads', icon: 'activity', path: '/recovery' },
   { id: 'marketing', label: 'Marketing', icon: 'mail', path: '/marketing' },
   { id: 'business-intelligence', label: 'Business intelligence', icon: 'chart', group: 'ANALYZE', path: '/analytics' },
   { id: 'webinars', label: 'Webinars', icon: 'calendar', path: '/webinars' },
