@@ -1,0 +1,16 @@
+a.nav-item,
+a.brand,
+a.nav-item:hover {
+  text-decoration: none;
+}
+a.nav-item {
+  color: #aeb5c4;
+}
+button.toggle {
+  border: 0;
+  padding: 0;
+  flex: none;
+}
+a.nav-item.active {
+  color: #fff;
+}

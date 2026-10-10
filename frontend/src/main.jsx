@@ -1,10 +1,20 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import './index.css'
+import { BrowserRouter } from 'react-router-dom'
+import './styles/nexus.css'
+import './styles/overrides.css'
 import App from './App.jsx'
+import { ToastProvider } from './context/ToastProvider'
+import { DrawerProvider } from './context/DrawerProvider'
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <App />
+    <BrowserRouter>
+      <ToastProvider>
+        <DrawerProvider>
+          <App />
+        </DrawerProvider>
+      </ToastProvider>
+    </BrowserRouter>
   </StrictMode>,
 )
