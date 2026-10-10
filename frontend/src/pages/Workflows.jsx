@@ -4,6 +4,9 @@ import { api } from '../api'
 import Icon from '../icons/Icon'
 import LoadState from '../components/ui/LoadState'
 import PageHeading from '../components/ui/PageHeading'
+import AutomationEditor from '../components/automation/AutomationEditor'
+import ExecutionLog from '../components/automation/ExecutionLog'
+import { RunDrawer } from '../components/automation/RunLog'
 import FlowCanvas from '../components/workflow/FlowCanvas'
 import NewWorkflowModal from '../components/workflow/NewWorkflowModal'
 import NodeInspector from '../components/workflow/NodeInspector'
@@ -65,10 +68,14 @@ export default function Workflows() {
   const [testing, setTesting] = useState(false)
   const [busy, setBusy] = useState(false)
 
-  const view = wf ? (draft?.id === wf.id ? draft : { id: wf.id, name: wf.name, description: wf.description, nodes: wf.nodes }) : null
+  const isAuto = wf?.kind === 'automation'
+  const [autoDirty, setAutoDirty] = useState(false)
+  const showLog = params.get('view') === 'log'
+  const runParam = params.get('run') ? Number(params.get('run')) : null
+  const view = wf && !isAuto ? (draft?.id === wf.id ? draft : { id: wf.id, name: wf.name, description: wf.description, nodes: wf.nodes }) : null
   const nodes = view?.nodes ?? []
   const dirty =
-    !!wf && draft?.id === wf.id && (draft.name !== wf.name || draft.description !== wf.description || JSON.stringify(draft.nodes) !== JSON.stringify(wf.nodes))
+    !!wf && !isAuto && draft?.id === wf.id && (draft.name !== wf.name || draft.description !== wf.description || JSON.stringify(draft.nodes) !== JSON.stringify(wf.nodes))
   const issues = problems(nodes)
   const selected = (sel.wf === view?.id && nodes.find((n) => n.id === sel.node)) || nodes[1] || nodes[0]
   const selectedIndex = selected ? nodes.findIndex((n) => n.id === selected.id) : -1
@@ -90,8 +97,9 @@ export default function Workflows() {
 
   function switchTo(id) {
     if (id === selectedId) return
-    if (dirty && !window.confirm('You have unsaved changes. Discard them?')) return
+    if ((dirty || autoDirty) && !window.confirm('You have unsaved changes. Discard them?')) return
     setDraft(null)
+    setAutoDirty(false)
     setTab('design')
     setParams({ wf: id })
   }
@@ -187,17 +195,21 @@ export default function Workflows() {
   return (
     <>
       <PageHeading
-        eyebrow="AUTOMATION DESIGNER"
-        title="Workflow builder"
-        desc="Design what happens when an inquiry arrives: look up the customer, let the AI draft a reply, add rules, and decide where a person must approve."
+        eyebrow="AUTOMATION ENGINE"
+        title="Workflows"
+        desc="Automate work across every module. Pick a trigger (an event, a schedule or a webhook), add actions, if/else branches, delays and approvals, and watch every run in the log. Or just describe it and let AI draft it."
       >
+        <button className="btn" onClick={() => setParams(showLog ? { ...(wanted ? { wf: wanted } : {}) } : { view: 'log' })}>
+          <Icon name={showLog ? 'workflow' : 'activity'} /> {showLog ? 'Builder' : 'Execution log'}
+        </button>
         <button className="btn primary" onClick={() => setCreating(true)}>
           <Icon name="plus" /> New workflow
         </button>
       </PageHeading>
 
-      <LoadState loading={loading} error={error}>
-        <div className="wf-shell">
+      {showLog ? <ExecutionLog onBack={() => setParams(wanted ? { wf: wanted } : {})} /> : null}
+      <LoadState loading={showLog ? false : loading} error={showLog ? null : error}>
+        <div className="wf-shell" style={showLog ? { display: 'none' } : undefined}>
           <aside className="card wf-list" aria-label="Workflows">
             <div className="wf-list-head">
               <strong>Workflows</strong>
@@ -214,6 +226,8 @@ export default function Workflows() {
                   <span>· {w.steps} steps</span>
                   <span>· {w.runs} {w.runs === 1 ? 'run' : 'runs'}</span>
                   {w.awaiting ? <span className="wf-pill">{w.awaiting} awaiting approval</span> : null}
+                  {w.failed ? <span className="wf-pill bad">{w.failed} failed</span> : null}
+                  {w.kind === 'automation' ? <span className="au-kind">{w.trigger}</span> : <span className="au-kind">Inquiry reply</span>}
                 </span>
               </button>
             ))}
@@ -228,6 +242,18 @@ export default function Workflows() {
                   <Icon name="plus" /> New workflow
                 </button>
               </section>
+            ) : isAuto ? (
+              <AutomationEditor
+                key={wf.id}
+                wf={wf}
+                onChanged={() => refresh()}
+                onDirty={setAutoDirty}
+                onSwitch={(id) => {
+                  setAutoDirty(false)
+                  setParams(id ? { wf: id } : {})
+                  refresh()
+                }}
+              />
             ) : !view ? (
               <div style={{ padding: 24, color: '#9097a5' }}>Loading…</div>
             ) : (
@@ -332,6 +358,7 @@ export default function Workflows() {
           }}
         />
       ) : null}
+      {runParam ? <RunDrawer runId={runParam} onClose={() => setParams(wanted ? { wf: wanted } : {})} /> : null}
       {testing ? <TestRunModal dirty={dirty} busy={busy} onRun={runTest} onClose={() => setTesting(false)} /> : null}
     </>
   )

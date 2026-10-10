@@ -1,11 +1,95 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import Icon from '../../icons/Icon'
 import { pages } from '../../data/navigation'
+import { api } from '../../api'
 import { useToast } from '../../context/toast'
 import { useApi } from '../../hooks/useApi'
 import { useMe } from '../../hooks/useMe'
 import { useSettings } from '../../hooks/useSettings'
+
+function Bell({ pending }) {
+  const navigate = useNavigate()
+  const [open, setOpen] = useState(false)
+  const ref = useRef(null)
+  const { data } = useApi('/api/notifications/', { until: () => false, intervalMs: 5000 })
+  const items = data?.notifications ?? []
+  const unread = data?.unread ?? 0
+  const badge = unread + pending
+
+  useEffect(() => {
+    if (!open) return
+    const away = (e) => ref.current && !ref.current.contains(e.target) && setOpen(false)
+    const esc = (e) => e.key === 'Escape' && setOpen(false)
+    document.addEventListener('mousedown', away)
+    document.addEventListener('keydown', esc)
+    return () => {
+      document.removeEventListener('mousedown', away)
+      document.removeEventListener('keydown', esc)
+    }
+  }, [open])
+
+  const changed = () => window.dispatchEvent(new Event('nexus:changed'))
+  async function go(n) {
+    setOpen(false)
+    try {
+      await api(`/api/notifications/${n.id}/read`, { method: 'POST' })
+      changed()
+    } catch {
+      /* the link still works */
+    }
+    if (n.link) navigate(n.link)
+  }
+  async function readAll() {
+    try {
+      await api('/api/notifications/read-all', { method: 'POST' })
+      changed()
+    } catch {
+      /* ignore */
+    }
+  }
+
+  return (
+    <div className="bell-wrap" ref={ref}>
+      <button className="icon-btn" onClick={() => setOpen((o) => !o)} aria-label={`Notifications${badge ? `, ${badge} new` : ''}`} aria-expanded={open}>
+        <Icon name="bell" />
+        {badge ? <i className="notification-dot" /> : null}
+      </button>
+      {open ? (
+        <div className="bell-menu" role="menu">
+          <div className="bell-head">
+            <b>Notifications</b>
+            {unread ? (
+              <button className="link-btn" onClick={readAll}>
+                Mark all read
+              </button>
+            ) : null}
+          </div>
+          {pending ? (
+            <button className="bell-item" role="menuitem" onClick={() => (setOpen(false), navigate('/approvals'))}>
+              <i className="bell-lvl warning" />
+              <span>
+                <b>{pending} approval{pending === 1 ? '' : 's'} waiting</b>
+                <small>Review and decide</small>
+              </span>
+            </button>
+          ) : null}
+          {items.length === 0 && !pending ? <div className="bell-empty">You’re all caught up.</div> : null}
+          {items.map((n) => (
+            <button key={n.id} className={'bell-item' + (n.read ? ' read' : '')} role="menuitem" onClick={() => go(n)}>
+              <i className={'bell-lvl ' + n.level} />
+              <span>
+                <b>{n.title}</b>
+                {n.body ? <small className="body">{n.body}</small> : null}
+                <small>{n.ago}</small>
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  )
+}
 
 export default function Topbar() {
   const { pathname } = useLocation()
@@ -54,14 +138,7 @@ export default function Topbar() {
           />
           <span style={{ fontSize: 8, color: '#a8adba' }}>⌘ K</span>
         </label>
-        <button
-          className="icon-btn"
-          onClick={() => (pending ? navigate('/approvals') : toast('You’re all caught up. Nothing is waiting for approval.'))}
-          aria-label="Notifications"
-        >
-          <Icon name="bell" />
-          {pending ? <i className="notification-dot" /> : null}
-        </button>
+        <Bell pending={pending} />
         <button
           className="icon-btn"
           onClick={() => toast('Start on the Dashboard: describe a task, approve anything that pauses, and check Activity Logs.')}

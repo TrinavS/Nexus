@@ -10,7 +10,7 @@ import re
 import secrets
 from datetime import datetime, timedelta
 
-from . import audit, billing, crm, marketing
+from . import audit, billing, crm, events, marketing
 from .ai import llm
 from .ai.ollama import OllamaError
 from .timefmt import day_label, now_iso  # noqa: F401
@@ -261,6 +261,8 @@ def register(db, w, name, email, company="", source="Registration page", questio
     if contact_id:
         crm.log_activity(db, contact_id, "webinar", f"{'Registered for' if status == 'registered' else 'Joined the waitlist for'} the webinar “{w['title']}”", author="Webinars")
     audit.log(db, name, "Webinars", "Webinar registration" if status == "registered" else "Webinar waitlist", w["title"], "Success", f"{email} · {source}", "users", None, "data")
+    events.emit(db, "webinar.registered", {"webinar_id": w["id"], "webinar_title": w["title"], "name": name, "email": email, "company": company,
+                                           "status": status, "contact_id": contact_id or ""})
     return row, status
 
 

@@ -4,6 +4,7 @@ Agents and workflows read and write through these helpers, so what they do shows
 """
 from datetime import datetime, timedelta
 
+from . import events
 from .timefmt import ago, day_label, now_iso
 
 STAGES = ("New lead", "Qualified", "Demo scheduled", "Proposal sent", "Negotiation", "Customer", "Lost")
@@ -54,6 +55,7 @@ def add_lead(db, company, name="", email="", source="Manual", owner=""):
         (name or "Unknown contact", company.strip(), email, "New lead", owner, source, now, now),
     )
     db.commit()
+    announce_created(db, cur.lastrowid)
     return cur.lastrowid
 
 
@@ -64,7 +66,15 @@ def add_contact(db, name, company, email="", phone="", stage="New lead", owner="
         (name, company, email, phone, stage, owner, source, now, now),
     )
     db.commit()
+    announce_created(db, cur.lastrowid)
     return cur.lastrowid
+
+
+def announce_created(db, contact_id):
+    """Tell the workflow engine a contact now exists."""
+    r = db.execute("SELECT * FROM contacts WHERE id = ?", (contact_id,)).fetchone()
+    events.emit(db, "contact.created", {"contact_id": r["id"], "name": r["name"], "company": r["company"], "email": r["email"], "phone": r["phone"],
+                                        "stage": r["stage"], "source": r["source"], "owner": r["owner"]})
 
 
 def match_stage(text):

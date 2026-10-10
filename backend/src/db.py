@@ -63,7 +63,8 @@ CREATE TABLE IF NOT EXISTS approvals (
     decided_at   TEXT,
     decided_by   TEXT,
     decision_note TEXT NOT NULL DEFAULT '',
-    campaign_id  INTEGER                              -- set when the thing awaiting approval is a marketing campaign
+    campaign_id  INTEGER,                             -- set when the thing awaiting approval is a marketing campaign
+    run_id       INTEGER                              -- set when it is a step of an automation run
 );
 
 CREATE TABLE IF NOT EXISTS audit_log (
@@ -283,6 +284,65 @@ CREATE TABLE IF NOT EXISTS customer_invoices (         -- invoices the workspace
     task_id      TEXT
 );
 
+CREATE TABLE IF NOT EXISTS workflow_runs (             -- one execution of an automation (the original inquiry workflows keep using `tasks`)
+    id           INTEGER PRIMARY KEY,
+    workflow_id  TEXT NOT NULL,                        -- no FK: the history outlives a deleted workflow
+    workflow_name TEXT NOT NULL,
+    status       TEXT NOT NULL,                        -- queued | running | waiting | completed | failed | cancelled | rejected
+    waiting_for  TEXT NOT NULL DEFAULT '',             -- delay | retry | approval, while status = waiting
+    trigger_type TEXT NOT NULL,                        -- manual | webhook | schedule | event
+    trigger_label TEXT NOT NULL DEFAULT '',
+    trigger_json TEXT NOT NULL,
+    ctx_json     TEXT NOT NULL,
+    program_json TEXT NOT NULL,                        -- the compiled steps as they were when the run began
+    settings_json TEXT NOT NULL,
+    pc           INTEGER NOT NULL DEFAULT 0,
+    attempt      INTEGER NOT NULL DEFAULT 0,           -- tries made so far at the current step
+    resume_at    TEXT,
+    depth        INTEGER NOT NULL DEFAULT 0,           -- how many automations deep this run is (guards against loops)
+    created_by   TEXT NOT NULL,
+    started_at   TEXT NOT NULL,
+    finished_at  TEXT,
+    error        TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_wruns_wf ON workflow_runs(workflow_id, id);
+CREATE INDEX IF NOT EXISTS idx_wruns_due ON workflow_runs(status, resume_at);
+
+CREATE TABLE IF NOT EXISTS workflow_run_steps (        -- the execution log
+    id           INTEGER PRIMARY KEY,
+    run_id       INTEGER NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE,
+    seq          INTEGER NOT NULL,
+    step_id      TEXT NOT NULL,
+    name         TEXT NOT NULL,
+    kind         TEXT NOT NULL,                        -- action | condition | delay | approval
+    state        TEXT NOT NULL,                        -- done | failed | waiting | retrying | skipped
+    detail       TEXT NOT NULL DEFAULT '',
+    attempt      INTEGER NOT NULL DEFAULT 1,
+    started_at   TEXT NOT NULL,
+    finished_at  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_wrsteps ON workflow_run_steps(run_id, seq);
+
+CREATE TABLE IF NOT EXISTS workflow_emails (           -- emails sent by automations (simulated; they count toward the plan's email allowance)
+    id           INTEGER PRIMARY KEY,
+    run_id       INTEGER,
+    to_email     TEXT NOT NULL,
+    subject      TEXT NOT NULL,
+    body         TEXT NOT NULL,
+    contact_id   INTEGER REFERENCES contacts(id) ON DELETE SET NULL,
+    sent_at      TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+    id           INTEGER PRIMARY KEY,
+    level        TEXT NOT NULL DEFAULT 'info',         -- info | warning | critical
+    title        TEXT NOT NULL,
+    body         TEXT NOT NULL DEFAULT '',
+    link         TEXT NOT NULL DEFAULT '',
+    created_at   TEXT NOT NULL,
+    read_at      TEXT
+);
+
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -329,7 +389,10 @@ CREATE TABLE IF NOT EXISTS workflows (
     nodes_json  TEXT NOT NULL,
     updated_by  TEXT NOT NULL,
     updated_at  TEXT NOT NULL,
-    webhook_token TEXT NOT NULL DEFAULT ''     -- secret an external system sends to trigger an Active workflow
+    webhook_token TEXT NOT NULL DEFAULT '',    -- secret an external system sends to trigger an Active workflow
+    trigger_kind TEXT,                         -- automations: manual | webhook | schedule | event (NULL for the original inquiry workflows)
+    trigger_event TEXT,
+    next_run_at TEXT
 );
 
 """
@@ -345,6 +408,10 @@ MIGRATIONS = [
     ("workflows", "webhook_token", "TEXT NOT NULL DEFAULT ''"),
     ("contacts", "marketing_opt_out", "INTEGER NOT NULL DEFAULT 0"),
     ("approvals", "campaign_id", "INTEGER"),
+    ("approvals", "run_id", "INTEGER"),
+    ("workflows", "trigger_kind", "TEXT"),      # automations: manual | webhook | schedule | event (NULL for the original inquiry workflows)
+    ("workflows", "trigger_event", "TEXT"),
+    ("workflows", "next_run_at", "TEXT"),
 ]
 
 

@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 
 from flask import current_app
 
-from .. import billing, crm, marketing, webinars
+from .. import billing, crm, events, marketing, webinars
 from ..timefmt import ago, day_label, now_iso
 from . import llm
 from .ollama import OllamaError
@@ -186,8 +186,9 @@ def create_invoice(args, ctx, db):
     number = f"INV-{last + 1}"
     contact = crm.find_by_company(db, customer) or db.execute("SELECT * FROM contacts WHERE name = ? COLLATE NOCASE LIMIT 1", (customer,)).fetchone()
     db.execute("INSERT INTO customer_invoices (number, customer, contact_id, amount_cents, created_by, created_at, task_id) VALUES (?,?,?,?,?,?,?)",
-               (number, customer, contact["id"] if contact else None, round(amount * 100), current_app.config["CURRENT_USER"], now_iso(), ctx.get("task_id")))
+               (number, customer, contact["id"] if contact else None, round(amount * 100), ctx.get("actor") or current_app.config["CURRENT_USER"], now_iso(), ctx.get("task_id")))
     db.commit()
+    events.emit(db, "invoice.created", {"number": number, "customer": customer, "amount": amount, "contact_id": contact["id"] if contact else ""})
     if contact:
         crm.log_activity(db, contact["id"], "note", f"Invoice {number} issued for ${amount:,.2f}", ctx.get("task_id"), "Nexus")
     ctx["created_invoice"] = {"id": number, "customer": customer, "amount": amount}
@@ -301,8 +302,8 @@ def create_contact(args, ctx, db):
         raise ValueError(f"{dup['name']} ({dup['company']}) is already in the CRM, so nobody was added.")
     billing.enforce(db, "contacts")
     user = current_app.config["CURRENT_USER"]
-    cid = crm.add_contact(db, name, company, email, phone, stage, user, "Nexus Agent")
-    crm.log_activity(db, cid, "created", f"Added to the CRM as {stage.lower()} by the Nexus agent", ctx.get("task_id"), "Nexus")
+    cid = crm.add_contact(db, name, company, email, phone, stage, user, "Nexus Agent" if not ctx.get("actor") else f"Automation: {ctx['actor']}"[:60])
+    crm.log_activity(db, cid, "created", f"Added to the CRM as {stage.lower()} by " + (f"the automation “{ctx['actor']}”" if ctx.get("actor") else "the Nexus agent"), ctx.get("task_id"), "Nexus")
     ctx["contact_id"] = cid
     return f"{name} · {company} added to the CRM as {stage.lower()} · owner {user}"
 
