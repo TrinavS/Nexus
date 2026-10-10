@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Icon from '../../icons/Icon'
 import { useApi } from '../../hooks/useApi'
@@ -11,43 +11,6 @@ const pct = (v) => (v == null ? '—' : v + '%')
 const dur = (s) => (s == null ? '—' : s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`)
 const STATUS = { running: 'Running', paused: 'Paused', draft: 'Draft', completed: 'Completed', cancelled: 'Cancelled', pending_approval: 'Awaiting approval' }
 
-
-// Orders are kept in this browser by the Orders page, so this panel reads them from there (the server never sees them).
-const ORDER_KEY = 'nexus-order-operations-v1'
-const readOrders = () => {
-  try {
-    return JSON.parse(localStorage.getItem(ORDER_KEY))?.orders ?? []
-  } catch {
-    return []
-  }
-}
-const orderTotal = (o) => (o.items || []).reduce((a, i) => a + Number(i.price || 0) * Number(i.qty || 0), 0)
-const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-const change = (value, previous) => ({ value, previous, change: previous ? Math.round((1000 * (value - previous)) / previous) / 10 : null })
-
-function orderStats(orders, days) {
-  const now = new Date()
-  const edge = (n) => iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() - n + 1))
-  const [start, prevStart, end] = [edge(days), edge(2 * days), iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1))]
-  const inRange = (o, lo, hi) => o.date >= lo && o.date < hi
-  const cur = orders.filter((o) => inRange(o, start, end))
-  const prev = orders.filter((o) => inRange(o, prevStart, start))
-  const paid = (list) => list.filter((o) => o.payment === 'Paid')
-  const sum = (list) => list.reduce((a, o) => a + orderTotal(o), 0)
-  const bySource = {}
-  paid(cur).forEach((o) => (bySource[o.source || 'Unattributed'] = (bySource[o.source || 'Unattributed'] || 0) + orderTotal(o)))
-  const attributed = paid(cur).filter((o) => o.campaignId)
-  const series = Array.from({ length: days }, (_, i) => {
-    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (days - 1 - i))
-    return { date: iso(d), label: d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), value: Math.round(sum(paid(cur).filter((o) => o.date === iso(d)))) }
-  })
-  return {
-    revenue: change(Math.round(sum(paid(cur))), Math.round(sum(paid(prev)))), orders: change(cur.length, prev.length),
-    aov: paid(cur).length ? Math.round(sum(paid(cur)) / paid(cur).length) : null, refunded: Math.round(sum(cur.filter((o) => o.payment === 'Refunded'))),
-    pending: Math.round(sum(cur.filter((o) => o.payment === 'Pending'))), sources: Object.entries(bySource).map(([label, value]) => ({ label, value: Math.round(value) })).sort((a, b) => b.value - a.value),
-    attributedRevenue: Math.round(sum(attributed)), attributedOrders: attributed.length, series, total: orders.length,
-  }
-}
 
 function Kpi({ label, value, d, unit, good, note, to, icon }) {
   const navigate = useNavigate()
@@ -69,22 +32,11 @@ export default function PerformanceOverview() {
   const [days, setDays] = useState(30)
   const navigate = useNavigate()
   const { data: r, error } = useApi('/api/analytics/overview?days=' + days, { until: () => false, intervalMs: 20000 })
-  const [orders, setOrders] = useState(readOrders)
-  useEffect(() => {
-    const reload = () => setOrders(readOrders())
-    window.addEventListener('storage', reload)
-    window.addEventListener('nexus:changed', reload)
-    return () => {
-      window.removeEventListener('storage', reload)
-      window.removeEventListener('nexus:changed', reload)
-    }
-  }, [])
 
   if (error) return <div className="bi-error">Couldn’t load the performance overview: {error}</div>
   if (!r) return <div style={{ padding: 16, color: '#9097a5' }}>Loading performance…</div>
-  const { leads: L, subscription: S, campaigns: C, workflows: W, inbox: I, webinars: V } = r
+  const { leads: L, subscription: S, campaigns: C, workflows: W, inbox: I, webinars: V, orders: O } = r
   const funnel = L.funnel.filter((f) => !['Customer', 'Lost'].includes(f.stage))
-  const O = orderStats(orders, days)
 
   return (
     <section className="pf" aria-label="Cross-module performance">
@@ -282,17 +234,17 @@ export default function PerformanceOverview() {
           <div className="section-heading">
             <div>
               <h2>Order revenue</h2>
-              <p>Paid orders recorded on the Orders page (kept in this browser)</p>
+              <p>Orders saved on the Orders page. The sample orders are left out.</p>
             </div>
           </div>
-          {O.total === 0 ? (
-            <div className="bi-empty">No orders recorded yet. Orders you add on the Orders page appear here.</div>
+          {O.recorded === 0 ? (
+            <div className="bi-empty">No orders of your own yet{O.samples ? ` (${O.samples} sample orders are not counted)` : ''}. Orders you add on the Orders page appear here.</div>
           ) : (
             <>
               <div className="pf-mini">
                 <div><b>{money(O.revenue.value)}</b><span>Paid revenue</span><Delta d={O.revenue} suffix="" /></div>
                 <div><b>{O.orders.value}</b><span>Orders</span><Delta d={O.orders} suffix="" /></div>
-                <div><b>{O.aov == null ? '—' : money(O.aov)}</b><span>Average paid order</span></div>
+                <div><b>{O.avgOrder == null ? "—" : money(O.avgOrder)}</b><span>Average paid order</span></div>
                 <div><b>{money(O.attributedRevenue)}</b><span>From campaigns ({O.attributedOrders})</span></div>
               </div>
               <Bars series={O.series} color="#6fc3a0" />

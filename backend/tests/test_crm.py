@@ -95,6 +95,23 @@ class CrmApi(CrmBase):
         self.assertEqual(self.c.post(f"/api/crm/contacts/{cid}/notes", json={"body": "  "}).status_code, 400)
         self.assertEqual(self.c.post(f"/api/crm/contacts/{cid}/notes", json={"body": "x" * 1001}).status_code, 400)
 
+    def test_notes_are_kept_as_their_own_list_for_later(self):
+        cid = self.contact("Tanaka Design")["id"]
+        for i in range(3):
+            self.c.post(f"/api/crm/contacts/{cid}/notes", json={"body": f"Note {i}"})
+        for i in range(120):                                                       # lots of other timeline activity must not bury the notes
+            self.c.put(f"/api/crm/contacts/{cid}", json={"stage": "Qualified" if i % 2 else "Negotiation"})
+        d = self.get(f"/api/crm/contacts/{cid}")
+        self.assertEqual([n["body"] for n in d["notes"]], ["Note 2", "Note 1", "Note 0"])
+        self.assertEqual(d["notes"][0]["author"], "Sarah Chen")
+        self.assertNotIn("note", [a["kind"] for a in d["activities"]])               # the timeline is capped, the list is not
+        gone = self.c.delete(f"/api/crm/contacts/{cid}/notes/{d['notes'][1]['id']}")
+        self.assertEqual([n["body"] for n in gone.get_json()["notes"]], ["Note 2", "Note 0"])
+        self.assertEqual(self.c.delete(f"/api/crm/contacts/{cid}/notes/{d['notes'][1]['id']}").status_code, 404)
+        stage_id = self.get(f"/api/crm/contacts/{cid}")["activities"][0]["id"]
+        self.assertEqual(self.c.delete(f"/api/crm/contacts/{cid}/notes/{stage_id}").status_code, 404)   # only notes can be deleted this way
+        self.assertEqual(self.c.delete("/api/crm/contacts/9999/notes/1").status_code, 404)
+
     def test_delete_removes_timeline_and_is_audited(self):
         cid = self.contact("Cole Fitness")["id"]
         self.c.post(f"/api/crm/contacts/{cid}/notes", json={"body": "hello"})

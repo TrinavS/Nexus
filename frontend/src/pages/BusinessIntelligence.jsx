@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { api } from '../api'
 import Icon from '../icons/Icon'
 import Metric from '../components/ui/Metric'
@@ -7,16 +7,7 @@ import PerformanceOverview from '../components/analytics/PerformanceOverview'
 import { useToast } from '../context/toast'
 import { useApi } from '../hooks/useApi'
 
-const ORDER_STORAGE_KEY = 'nexus-order-operations-v1'
 const CRM_STAGES = ['New lead', 'Qualified', 'Demo scheduled', 'Proposal sent', 'Negotiation', 'Customer', 'Lost']
-
-function readOrders() {
-  try {
-    return JSON.parse(localStorage.getItem(ORDER_STORAGE_KEY))?.orders ?? []
-  } catch {
-    return []
-  }
-}
 
 const orderTotal = (order) => (order.items || []).reduce((sum, item) => sum + Number(item.price || 0) * Number(item.qty || 0), 0)
 const money = (value) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(Number(value) || 0)
@@ -33,7 +24,6 @@ function numberOrZero(value) {
 
 export default function BusinessIntelligence() {
   const toast = useToast()
-  const [orders, setOrders] = useState(readOrders)
   const [report, setReport] = useState(null)
   const [reportLoading, setReportLoading] = useState(false)
   const [predictiveTab, setPredictiveTab] = useState('leads')
@@ -51,15 +41,9 @@ export default function BusinessIntelligence() {
   const { data: forecastData } = useApi('/api/predictive/forecast?days=90&months=3', { until: () => false, intervalMs: 30000 })
   const { data: anomalyData } = useApi('/api/predictive/anomalies?window=30', { until: () => false, intervalMs: 30000 })
 
-  useEffect(() => {
-    const reload = () => setOrders(readOrders())
-    window.addEventListener('storage', reload)
-    window.addEventListener('nexus:changed', reload)
-    return () => {
-      window.removeEventListener('storage', reload)
-      window.removeEventListener('nexus:changed', reload)
-    }
-  }, [])
+  // Orders come from the server (saved by the Orders page); the example orders are left out of every figure.
+  const { data: orderData } = useApi('/api/orders/state', { until: () => false, intervalMs: 15000 })
+  const orders = (orderData?.orders ?? []).filter((order) => !order.sample)
 
   const contacts = crmData?.contacts ?? []
   const campaigns = campaignData?.campaigns ?? []

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../../api'
 import Badge from '../ui/Badge'
@@ -19,11 +19,16 @@ export default function ContactPanel({ id, stages, onClose }) {
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
 
+  const close = useCallback(() => {
+    if (note.trim() && !window.confirm('You have a note that is not saved yet. Close without saving it?')) return
+    onClose()
+  }, [note, onClose])
+
   useEffect(() => {
-    const esc = (e) => e.key === 'Escape' && onClose()
+    const esc = (e) => e.key === 'Escape' && close()
     document.addEventListener('keydown', esc)
     return () => document.removeEventListener('keydown', esc)
-  }, [onClose])
+  }, [close])
 
   const val = (k) => (k in edits ? edits[k] : c?.[k])
   const set = (k) => (e) => setEdits({ ...edits, [k]: e.target.value })
@@ -50,6 +55,18 @@ export default function ContactPanel({ id, stages, onClose }) {
       await api(`/api/crm/contacts/${id}/notes`, { method: 'POST', body: JSON.stringify({ body: note }) })
       setNote('')
       changed()
+      toast('Note saved.')
+    } catch (e) {
+      toast(e.message)
+    }
+  }
+
+  async function removeNote(noteId) {
+    if (!window.confirm('Delete this note?')) return
+    try {
+      await api(`/api/crm/contacts/${id}/notes/${noteId}`, { method: 'DELETE' })
+      toast('Note deleted.')
+      changed()
     } catch (e) {
       toast(e.message)
     }
@@ -69,7 +86,7 @@ export default function ContactPanel({ id, stages, onClose }) {
 
   return (
     <>
-      <div className="crm-backdrop" onClick={onClose} />
+      <div className="crm-backdrop" onClick={close} />
       <aside className="crm-panel" role="dialog" aria-modal="true" aria-label="Contact details">
         {error ? (
           <div style={{ padding: 24, color: '#b42318' }}>Couldn’t load this contact: {error}</div>
@@ -89,7 +106,7 @@ export default function ContactPanel({ id, stages, onClose }) {
                   {c.isSample ? ' · Sample data' : c.source ? ' · ' + c.source : ''}
                 </div>
               </div>
-              <button className="icon-btn" onClick={onClose} aria-label="Close">
+              <button className="icon-btn" onClick={close} aria-label="Close">
                 <Icon name="close" />
               </button>
             </div>
@@ -205,8 +222,41 @@ export default function ContactPanel({ id, stages, onClose }) {
                   <button className="btn small" disabled={!note.trim()} onClick={addNote}>
                     <Icon name="plus" /> Add note
                   </button>
+                  {note.trim() ? <span className="crm-sub">Not saved yet. Press “Add note”.</span> : null}
                 </div>
+                {c.notes?.length ? (
+                  <div className="crm-notes" aria-label="Saved notes">
+                    {c.notes.map((n) => (
+                      <div className="crm-note" key={n.id}>
+                        <p>{n.body}</p>
+                        <small>
+                          {n.author} · {n.when}
+                          <button className="link-btn" onClick={() => removeNote(n.id)} aria-label="Delete this note">
+                            Delete
+                          </button>
+                        </small>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="crm-sub" style={{ marginTop: 8 }}>No notes yet. What you write here stays on this contact for everyone on the team.</div>
+                )}
               </section>
+
+              {c.orders?.length ? (
+                <section>
+                  <h3>ORDERS · {money(c.orders.filter((o) => o.payment === 'Paid').reduce((a, o) => a + o.total, 0))} PAID</h3>
+                  {c.orders.map((o) => (
+                    <div className="crm-task" key={o.number} onClick={() => navigate('/orders?order=' + o.number)}>
+                      <span>
+                        {o.number} · {money(o.total)}
+                        <span className="crm-sub" style={{ display: 'block' }}>{o.date} · {o.status} · {o.payment}</span>
+                      </span>
+                      <Badge status={o.payment === 'Paid' ? 'Paid' : o.payment === 'Refunded' ? 'Cancelled' : 'Pending'} />
+                    </div>
+                  ))}
+                </section>
+              ) : null}
 
               {c.conversations?.length ? (
                 <section>

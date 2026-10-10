@@ -73,8 +73,8 @@ class Approvals(unittest.TestCase):
     def test_decision_is_audited(self):
         self.c.post("/api/approvals/APR-1045/approve", json={"note": "ok"})
         events = self.c.get("/api/audit/?q=Approval").get_json()["events"]
-        top = events[0]
-        self.assertEqual((top["action"], top["actor"]), ("Approval approved", "Sarah Chen"))
+        top = next(e for e in events if e["action"] == "Approval approved")      # not events[0]: the demo seed has events stamped later in the day
+        self.assertEqual(top["actor"], "Sarah Chen")
         self.assertIn("“ok”", top["detail"])
 
     def test_new_task_full_loop_over_http(self):

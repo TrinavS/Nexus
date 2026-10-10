@@ -1,4 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { api } from '../api'
+import { hasPending, pending, rebase } from '../components/orders/orderSync'
 import Icon from '../icons/Icon'
 import Metric from '../components/ui/Metric'
 import PageHeading from '../components/ui/PageHeading'
@@ -31,6 +34,8 @@ const seed = {
   ],
   lastSync: 'Today, 9:40 AM',
 }
+
+const SEED_IDS = new Set(seed.orders.map((order) => order.id))   // the example orders; the server keeps them flagged so reports can leave them out
 
 function loadState() {
   try {
@@ -75,7 +80,8 @@ export default function Orders() {
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
   const [paymentFilter, setPaymentFilter] = useState('')
-  const [selectedId, setSelectedId] = useState(null)
+  const [params] = useSearchParams()
+  const [selectedId, setSelectedId] = useState(params.get('order'))   // /orders?order=NS-2049 opens that order (linked from the CRM)
   const [modal, setModal] = useState('')
   const [editProduct, setEditProduct] = useState(null)
   const [packingOrder, setPackingOrder] = useState(null)
@@ -83,6 +89,81 @@ export default function Orders() {
   useEffect(() => {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)) } catch { /* in-memory demo remains usable */ }
   }, [data])
+
+  // The server holds the real copy. We send only what changed since the last save, and the server merges it with what others saved.
+  const [base, setBase] = useState(null)         // what the server last told us
+  const [syncError, setSyncError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const version = useRef(0)
+  const startData = useRef(data)
+  const todo = useMemo(() => (base ? pending(base, data) : null), [base, data])
+  const unsaved = !!todo && hasPending(todo)
+
+  const adopt = useCallback((server) => {
+    const next = { orders: server.orders, products: server.products, notifications: server.notifications, lastSync: server.lastSync || startData.current.lastSync }
+    version.current = server.version
+    setBase(next)
+    setSyncError('')
+    setData(next)
+  }, [])
+
+  useEffect(() => {   // first load: use the server's orders, or upload what this browser already has
+    let cancelled = false
+    api('/api/orders/state').then(async (server) => {
+      if (cancelled) return
+      if (!server.empty) return adopt(server)
+      const mine = { ...startData.current, orders: startData.current.orders.map((order) => (SEED_IDS.has(order.id) ? { ...order, sample: true } : order)) }
+      const empty = { orders: [], products: server.products, notifications: [], lastSync: '' }
+      try {
+        const out = await api('/api/orders/sync', { method: 'POST', body: JSON.stringify(pending(empty, mine)) })
+        if (!cancelled) adopt(out.state)
+      } catch (e) {
+        if (!cancelled) setSyncError(e.message)
+      }
+    }).catch((e) => !cancelled && setSyncError(e.message))
+    return () => { cancelled = true }
+  }, [adopt])
+
+  useEffect(() => {   // save a moment after the last change
+    if (!unsaved || syncError || saving) return undefined
+    const timer = setTimeout(async () => {
+      setSaving(true)
+      try {
+        const out = await api('/api/orders/sync', { method: 'POST', body: JSON.stringify(todo) })
+        version.current = out.state.version
+        setBase(out.state)
+        setData((current) => rebase(base, current, out.state, out.renamed))
+        const renamedTo = Object.values(out.renamed || {})
+        if (renamedTo.length) toast('Someone else used that order number, so it was saved as ' + renamedTo.join(', ') + '.')
+        if (out.conflicts.length) toast(out.conflicts[0].note + (out.conflicts.length > 1 ? ` (and ${out.conflicts.length - 1} more)` : ''))
+      } catch (e) {
+        setSyncError(e.message)
+      } finally {
+        setSaving(false)
+      }
+    }, 500)
+    return () => clearTimeout(timer)
+  }, [unsaved, syncError, saving, todo, base, toast])
+
+  useEffect(() => {   // coming back to the tab: pick up changes other people saved
+    const refresh = () => document.visibilityState === 'visible' && base && !unsaved && !saving &&
+      api('/api/orders/state').then((server) => server.version !== version.current && !server.empty && adopt(server)).catch(() => {})
+    document.addEventListener('visibilitychange', refresh)
+    window.addEventListener('focus', refresh)
+    return () => { document.removeEventListener('visibilitychange', refresh); window.removeEventListener('focus', refresh) }
+  }, [base, unsaved, saving, adopt])
+
+  async function removeSamples() {
+    if (!window.confirm('Remove the sample orders? Orders you added yourself are kept.')) return
+    try {
+      const r = await api('/api/orders/sample', { method: 'DELETE' })
+      adopt(r)
+      toast(r.removed + ' sample order' + (r.removed === 1 ? '' : 's') + ' removed.')
+    } catch (e) {
+      toast(e.message)
+    }
+  }
+  const sampleCount = data.orders.filter((order) => order.sample).length
 
   const selected = data.orders.find((order) => order.id === selectedId) || null
   const activeOrders = data.orders.filter((order) => !['Delivered', 'Cancelled'].includes(order.status))
@@ -97,7 +178,7 @@ export default function Orders() {
   }
 
   function createOrder(values) {
-    const id = 'NS-' + (2048 + data.orders.length + 1)
+    const id = 'NS-' + (Math.max(2048, ...data.orders.map((order) => Number(String(order.id).replace(/\D/g, '')) || 0)) + 1)
     const items = values.items.map((line) => {
       const product = data.products.find((item) => item.sku === line.sku)
       return { sku: product.sku, name: product.name, qty: Number(line.qty), price: Number(product.price) }
@@ -174,6 +255,9 @@ export default function Orders() {
   return (
     <div className="orders-page">
       <PageHeading eyebrow="MANAGE" title={pageTitle} desc="Manage purchases from order creation to delivery.">
+        <span className={'orders-sync' + (syncError ? ' bad' : '')} role="status">
+          {syncError ? <>Not saved to the server. <button className="link-btn" onClick={() => setSyncError('')}>Try again</button></> : base === null ? 'Connecting…' : unsaved || saving ? 'Saving…' : 'Saved to the server'}
+        </span>
         {view === 'Orders' ? <button className="btn" onClick={exportOrders}><Icon name="file" /> Export</button> : null}
         {view === 'Orders' ? <button className="btn primary" onClick={() => setModal('new-order')}><Icon name="plus" /> New order</button> : null}
         {view === 'Products' ? <button className="btn primary" onClick={() => { setEditProduct(null); setModal('product') }}><Icon name="plus" /> Add product</button> : null}
@@ -181,6 +265,13 @@ export default function Orders() {
         {view === 'Notifications' ? <button className="btn primary" onClick={() => setModal('notify')}><Icon name="send" /> Send update</button> : null}
         {view === 'Billing' ? <button className="btn primary" onClick={() => syncPayment()}><Icon name="refresh" /> Sync payments</button> : null}
       </PageHeading>
+
+      {sampleCount ? (
+        <div className="crm-sample">
+          <span>{sampleCount} of these orders are samples so you can try the page. Add your own, then remove the samples when you’re ready. Reports leave samples out.</span>
+          <button className="btn small" onClick={removeSamples}><Icon name="trash" /> Remove sample orders</button>
+        </div>
+      ) : null}
 
       {view === 'Orders' ? (
         <>
@@ -257,6 +348,7 @@ function Billing({ orders, lastSync, onOpen, onSync }) {
 }
 
 function OrderDrawer({ order, products, onClose, onAssign, onUpdate, onAdvance, onShipment, onNotify, onPacking, onSync, onToast }) {
+  const navigate = useNavigate()
   const [adding, setAdding] = useState(false)
   const [sku, setSku] = useState(products[0]?.sku || '')
   function changeItem(index, updates) {
@@ -274,7 +366,7 @@ function OrderDrawer({ order, products, onClose, onAssign, onUpdate, onAdvance, 
     <section className="orders-drawer-section"><div className="orders-section-heading"><div><b>Fulfilment assignment</b><small>Owner for picking and packing</small></div></div><select className="select full" value={order.assignee} onChange={(event) => onAssign(event.target.value)}><option value="">Unassigned</option>{team.map((member) => <option key={member}>{member}</option>)}</select></section>
     <section className="orders-drawer-section"><div className="orders-section-heading"><div><b>Shipment</b><small>{order.shipment ? order.shipment.carrier + ' · ' + order.shipment.tracking : 'No tracking details yet'}</small></div>{order.shipment ? <Status value={order.shipment.stage || 'Label created'} /> : null}</div>{order.shipment ? <div className="orders-shipment-box"><span>{order.shipment.carrier} tracking</span><b>{order.shipment.tracking}</b><button className="btn small" onClick={() => { onUpdate({ status: 'Delivered', shipment: { ...order.shipment, stage: 'Delivered', updated: today() } }); onToast('Delivery confirmed.') }}>Mark delivered</button></div> : <button className="btn" onClick={onShipment}><Icon name="plus" /> Create shipment</button>}</section>
     <section className="orders-drawer-section"><div className="orders-section-heading"><div><b>Billing payment</b><small>Billing sync preview</small></div><Status value={order.payment} payment /></div><div className="orders-inline-meta"><span>Billing record</span><b>{order.billingSynced ? 'Synced' : 'Not synced'}</b></div><button className="btn" onClick={onSync}><Icon name="refresh" /> Refresh billing status</button></section>
-    <section className="orders-drawer-section"><div className="orders-section-heading"><div><b>Customer</b><small>{order.email}</small></div></div><button className="btn" onClick={onNotify}><Icon name="send" /> Send customer update</button></section>
+    <section className="orders-drawer-section"><div className="orders-section-heading"><div><b>Customer</b><small>{order.email}</small></div></div><div className="orders-inline-meta"><span>CRM contact</span><b>{order.sample ? 'Sample order, not in the CRM' : order.contactId ? 'Linked' : order.email ? 'Added when the order is saved' : 'No email, so no link'}</b></div><div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><button className="btn" onClick={onNotify}><Icon name="send" /> Send customer update</button>{order.contactId ? <button className="btn" onClick={() => navigate('/crm?contact=' + order.contactId)}><Icon name="users" /> Open in CRM</button> : null}</div></section>
   </div></aside></div>
 }
 
