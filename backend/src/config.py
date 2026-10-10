@@ -28,3 +28,8 @@ class Config:
     # Local LLM (used from step 3 onward)
     OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
     OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:7b")
+
+    # Task execution
+    STEP_DELAY = float(os.getenv("STEP_DELAY", "0.8"))  # seconds between steps so progress is visible in the UI
+    OLLAMA_TIMEOUT = int(os.getenv("OLLAMA_TIMEOUT", "120"))
+    CURRENT_USER = os.getenv("CURRENT_USER", "Sarah Chen")  # until login exists

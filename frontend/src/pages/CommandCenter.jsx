@@ -1,12 +1,21 @@
-import { useRef, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import Icon from '../icons/Icon'
 import Badge from '../components/ui/Badge'
 import PageHeading from '../components/ui/PageHeading'
 import { useToast } from '../context/toast'
+import { useApi } from '../hooks/useApi'
+import { useStartTask } from '../hooks/useStartTask'
+import Rich from '../utils/rich'
 
-const defaultTask =
-  'Send follow-up emails to leads from last week. Personalize the message based on their company and where they are in the pipeline.'
+// The task is done changing by itself once it finishes or waits for a person.
+const SETTLED = ['Completed', 'Failed', 'Awaiting approval', 'Rejected']
+const agentIcons = {
+  'Sales Agent': 'users',
+  'Finance Agent': 'dollar',
+  'Procurement Agent': 'file',
+  'Scheduling Agent': 'calendar',
+}
 
 function Message({ user, children, time }) {
   return (
@@ -24,62 +33,43 @@ function Message({ user, children, time }) {
   )
 }
 
-function Timeline({ generic }) {
-  const items = generic
-    ? [
-        ['done', 'Checking configured sources', 'Using integrations enabled in this demo workspace', '9:42:06'],
-        ['done', 'Reviewing relevant records', 'Applying workspace rules and context', '9:42:08'],
-        ['live', 'Preparing the requested action', 'Draft or proposed changes are being assembled', 'In progress'],
-        ['', 'Human approval if needed', 'Sensitive actions pause for a manager', 'Pending'],
-        ['', 'Proceeding after approval', 'Only runs after all required review', 'Pending'],
-      ]
-    : [
-        ['done', 'Checking CRM', 'Salesforce demo workspace searched', '9:42:06'],
-        ['done', 'Reviewing lead records', '12 records matched · 3 excluded by rules', '9:42:08'],
-        ['done', 'Drafting follow-up emails', 'Personalized drafts prepared for 9 leads', '9:42:14'],
-        ['live', 'Human approval', 'Review required before emails are sent', 'Waiting'],
-        ['', 'Sending emails', 'Runs only after approval', 'Pending'],
-      ]
-
+function Timeline({ steps }) {
   return (
     <div className="timeline">
-      {items.map((x) => (
-        <div className={'timeline-step ' + x[0]} key={x[1]}>
-          <div className="step-dot">{x[0] === 'done' ? <Icon name="check" size={9} /> : null}</div>
-          <div className="step-text">
-            <div className="step-name">{x[1]}</div>
-            <div className="step-detail">{x[2]}</div>
-            {x[0] === 'live' ? <div className="step-state">Needs your review</div> : null}
+      {steps.map((s, i) => {
+        const cls = s.state === 'done' ? 'done' : s.state === 'live' ? 'live' : s.state
+        return (
+          <div className={'timeline-step ' + cls} key={i}>
+            <div className="step-dot">{s.state === 'done' ? <Icon name="check" size={9} /> : null}</div>
+            <div className="step-text">
+              <div className="step-name">{s.name}</div>
+              <div className="step-detail">{s.detail}</div>
+              {s.name === 'Human approval' && s.state === 'live' ? <div className="step-state">Needs your review</div> : null}
+            </div>
+            <span className="step-time">{s.state === 'skipped' ? 'Skipped' : s.state === 'failed' ? 'Failed' : s.time}</span>
           </div>
-          <span className="step-time">{x[3]}</span>
-        </div>
-      ))}
+        )
+      })}
     </div>
   )
 }
 
 export default function CommandCenter() {
-  const location = useLocation()
   const navigate = useNavigate()
   const toast = useToast()
-  const [task, setTask] = useState(location.state?.task || '')
+  const startTask = useStartTask()
+  const [params] = useSearchParams()
+  const taskId = params.get('task')
+  const { data: task, error } = useApi(taskId ? '/api/tasks/' + taskId : null, { until: (t) => SETTLED.includes(t.status) })
   const [followUp, setFollowUp] = useState('')
-  const followRef = useRef(null)
 
-  const custom = !!task
-  const leadTask = !custom || /lead|follow.?up|email/i.test(task)
-  const current = task || 'Follow up with last week’s leads'
-
-  function sendFollowUp() {
-    const value = followUp.trim()
-    if (!value) {
-      toast('Add a task description to get started.')
-      return
-    }
-    setTask(value)
-    setFollowUp('')
-    toast('Task started · Nexus is checking the plan.')
+  async function send() {
+    if (await startTask(followUp)) setFollowUp('')
   }
+
+  const running = task && !SETTLED.includes(task.status)
+  const doneSteps = task ? task.steps.filter((s) => s.state === 'done').length : 0
+  const awaiting = task?.status === 'Awaiting approval'
 
   return (
     <>
@@ -88,10 +78,10 @@ export default function CommandCenter() {
         title="Your AI workspace"
         desc="Describe the outcome. Watch Nexus plan, act, and pause when your approval is needed."
       >
-        <button className="btn" onClick={() => toast('Conversation history · Demo only')}>
+        <button className="btn" onClick={() => navigate('/tasks')}>
           <Icon name="clock" /> History
         </button>
-        <button className="btn primary" onClick={() => setTask('')}>
+        <button className="btn primary" onClick={() => navigate('/command')}>
           + New task
         </button>
       </PageHeading>
@@ -104,72 +94,44 @@ export default function CommandCenter() {
                 <Icon name="spark" />
               </span>
               <div>
-                <h2>New conversation</h2>
-                <p>{leadTask ? 'Sales Agent · CRM access in demo mode' : 'Nexus Agent · Configured demo sources'}</p>
+                <h2>{task ? task.name : 'New conversation'}</h2>
+                <p>{task ? task.agent + ' · demo data, no external services' : 'Describe a task to get started'}</p>
               </div>
             </div>
-            <Badge status="In Progress" />
+            {task ? <Badge status={task.status} /> : null}
           </div>
           <div className="chat-body">
-            <div className="chat-day">TODAY · 9:42 AM</div>
-            <Message user time="9:42 AM">
-              {task || defaultTask}
-            </Message>
-            <Message time="9:42 AM">
-              {leadTask ? (
-                <>
-                  I found <strong>12 leads added last week</strong> in the demo CRM. I’ll review their records, prepare relevant
-                  drafts, and pause for your approval before anything is sent.
-                </>
-              ) : (
-                <>
-                  I’ve translated your request into an execution plan using configured demo sources. I’ll show each step and
-                  pause for review before any sensitive action.
-                </>
-              )}
-            </Message>
-            <div className="chip-row" style={{ margin: '0 0 16px 35px' }}>
-              <button className="suggest-chip" onClick={() => toast('Plan details expanded.')}>
-                View plan
-              </button>
-              <button className="suggest-chip" onClick={() => toast('Sensitive actions pause for review.')}>
-                Approval policy
-              </button>
-            </div>
-            <Message time="9:43 AM">
-              {leadTask ? (
-                <>
-                  <strong>Progress update</strong>
-                  <br />9 lead records are eligible. 3 were excluded because they already have an active conversation. Drafts
-                  are ready for review.
-                </>
-              ) : (
-                <>
-                  <strong>Plan ready</strong>
-                  <br />
-                  Configured sources will be checked and proposed changes prepared. Sensitive actions remain paused for review.
-                </>
-              )}
-            </Message>
+            {error ? <div style={{ color: '#b42318', fontSize: 11 }}>Couldn’t load this task: {error}</div> : null}
+            {!taskId ? (
+              <div style={{ color: '#9097a5', fontSize: 11, textAlign: 'center', marginTop: 40 }}>
+                Try “Follow up with last week’s leads” or “Refund invoice INV-2084”.
+              </div>
+            ) : null}
+            {task?.messages.map((m, i) => (
+              <Message key={i} user={m.role === 'user'} time={m.time}>
+                <Rich text={m.content} />
+              </Message>
+            ))}
+            {taskId && !task && !error ? <div style={{ color: '#9097a5', fontSize: 11 }}>Loading…</div> : null}
+            {running ? <div style={{ color: '#9097a5', fontSize: 10, margin: '0 0 0 35px' }}>Nexus is working…</div> : null}
           </div>
           <div className="chat-composer">
             <div className="composer-box">
               <textarea
-                ref={followRef}
                 id="chat-command"
                 value={followUp}
                 onChange={(e) => setFollowUp(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault()
-                    sendFollowUp()
+                    send()
                   }
                 }}
-                placeholder="Ask a follow-up or give another instruction…"
+                placeholder={task ? 'Give Nexus another task…' : 'Describe the task you want done…'}
               />
               <div className="composer-bottom">
                 <span>Enter to send · Shift + Enter for a new line</span>
-                <button className="btn primary small" onClick={sendFollowUp}>
+                <button className="btn primary small" onClick={send}>
                   <Icon name="send" />
                 </button>
               </div>
@@ -178,46 +140,64 @@ export default function CommandCenter() {
         </section>
 
         <section className="card execution-card">
-          <div className="execution-head">
-            <div className="execution-agent">
-              <span className="agent-icon">
-                <Icon name={leadTask ? 'users' : 'spark'} />
-              </span>
-              <div>
-                <div className="execution-agent-name">{leadTask ? 'Sales Agent' : 'Nexus Agent'}</div>
-                <div className="execution-agent-meta">Task NXS-2048 · Running now</div>
+          {task ? (
+            <>
+              <div className="execution-head">
+                <div className="execution-agent">
+                  <span className="agent-icon">
+                    <Icon name={agentIcons[task.agent] || 'spark'} />
+                  </span>
+                  <div>
+                    <div className="execution-agent-name">{task.agent}</div>
+                    <div className="execution-agent-meta">
+                      Task {task.id} · {running ? 'Running now' : task.status}
+                    </div>
+                  </div>
+                </div>
               </div>
+              <div className="task-current">
+                <div className="task-current-label">Current task</div>
+                <div className="task-current-title">{task.name}</div>
+                <div className="task-current-time">
+                  <Icon name="clock" size={10} /> &nbsp; Started {task.started}
+                </div>
+              </div>
+              <div className="section-heading">
+                <div>
+                  <h2>Execution timeline</h2>
+                  <p>Each step is visible and auditable</p>
+                </div>
+                <span style={{ fontSize: 8, color: '#777f8e' }}>
+                  {doneSteps} of {task.steps.length} steps
+                </span>
+              </div>
+              {task.steps.length === 0 ? <div style={{ color: '#9097a5', fontSize: 10 }}>Planning…</div> : <Timeline steps={task.steps} />}
+              {awaiting ? (
+                <div className="summary-box">
+                  <strong>
+                    <Icon name="shield" size={12} /> &nbsp; Approval required before proceeding
+                  </strong>
+                  <p>A sensitive step is paused. Nothing will run until a manager reviews and approves it.</p>
+                  <button className="btn success small" style={{ marginTop: 9 }} onClick={() => navigate('/approvals')}>
+                    Review pending approval <Icon name="arrow" size={11} />
+                  </button>
+                </div>
+              ) : null}
+              {task.status === 'Failed' ? (
+                <div className="summary-box" style={{ background: '#fff5f4', borderColor: '#f6d5d1' }}>
+                  <strong style={{ color: '#b42318' }}>This task failed</strong>
+                  <p>See the chat for details. The failure was recorded in the audit log.</p>
+                  <button className="btn small" style={{ marginTop: 9 }} onClick={() => toast('Retry is coming soon.')}>
+                    Retry
+                  </button>
+                </div>
+              ) : null}
+            </>
+          ) : (
+            <div style={{ color: '#9097a5', fontSize: 11, padding: 8 }}>
+              The plan and each step will appear here as soon as you start a task.
             </div>
-            <Icon name="more" />
-          </div>
-          <div className="task-current">
-            <div className="task-current-label">Current task</div>
-            <div className="task-current-title">{current}</div>
-            <div className="task-current-time">
-              <Icon name="clock" size={10} /> &nbsp; Started 9:42 AM · Estimated 1 min
-            </div>
-          </div>
-          <div className="section-heading">
-            <div>
-              <h2>Execution timeline</h2>
-              <p>Each step is visible and auditable</p>
-            </div>
-            <span style={{ fontSize: 8, color: '#777f8e' }}>3 of 5 steps</span>
-          </div>
-          <Timeline generic={!leadTask} />
-          <div className="summary-box">
-            <strong>
-              <Icon name="shield" size={12} /> &nbsp; Approval required before proceeding
-            </strong>
-            <p>
-              {leadTask
-                ? '9 personalized messages are drafted. Nothing will be sent until a manager reviews and approves them.'
-                : 'A proposed plan is ready. External or sensitive actions remain paused until a manager reviews and approves them.'}
-            </p>
-            <button className="btn success small" style={{ marginTop: 9 }} onClick={() => navigate('/approvals')}>
-              Review pending approval <Icon name="arrow" size={11} />
-            </button>
-          </div>
+          )}
         </section>
       </div>
     </>

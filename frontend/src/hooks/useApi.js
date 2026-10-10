@@ -1,20 +1,34 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 
 // GET `path` (pass null to skip). `loading` is true until the response for the current path arrives.
-export function useApi(path) {
+// With `until`, keeps re-fetching every `intervalMs` until until(data) returns true.
+export function useApi(path, { until, intervalMs = 1000 } = {}) {
   const [result, setResult] = useState({ path: null, data: null, error: null })
+  const untilRef = useRef(until)
+
+  useEffect(() => {
+    untilRef.current = until
+  })
 
   useEffect(() => {
     if (!path) return
     let cancelled = false
-    api(path)
-      .then((data) => !cancelled && setResult({ path, data, error: null }))
-      .catch((error) => !cancelled && setResult({ path, data: null, error: error.message }))
+    let timer
+    const load = () =>
+      api(path)
+        .then((data) => {
+          if (cancelled) return
+          setResult({ path, data, error: null })
+          if (untilRef.current && !untilRef.current(data)) timer = setTimeout(load, intervalMs)
+        })
+        .catch((error) => !cancelled && setResult({ path, data: null, error: error.message }))
+    load()
     return () => {
       cancelled = true
+      clearTimeout(timer)
     }
-  }, [path])
+  }, [path, intervalMs])
 
   const settled = !!path && result.path === path
   return {

@@ -47,3 +47,7 @@ def ago(iso):
     if days == 1:
         return "Yesterday"
     return f"{days} days ago"
+
+
+def clock_label(iso):
+    return _clock(_parse(iso))

@@ -18,18 +18,31 @@ CREATE TABLE IF NOT EXISTS agents (
 CREATE TABLE IF NOT EXISTS tasks (
     id          TEXT PRIMARY KEY,
     name        TEXT NOT NULL,
-    agent_id    INTEGER NOT NULL REFERENCES agents(id),
+    agent_id    INTEGER REFERENCES agents(id),   -- NULL until the planner picks an agent
     created_by  TEXT NOT NULL,
     status      TEXT NOT NULL,
     started_at  TEXT NOT NULL,
-    updated_at  TEXT NOT NULL
+    updated_at  TEXT NOT NULL,
+    request     TEXT NOT NULL DEFAULT '',        -- the user's original text
+    plan_json   TEXT,                            -- validated plan (agent, steps, args)
+    ctx_json    TEXT,                            -- data passed between steps; lets a task resume after approval
+    output      TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS task_messages (
+    id         INTEGER PRIMARY KEY,
+    task_id    TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    role       TEXT NOT NULL,                    -- user | agent
+    content    TEXT NOT NULL,
+    created_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS task_steps (
     id       INTEGER PRIMARY KEY,
     task_id  TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
     position INTEGER NOT NULL,
-    state    TEXT NOT NULL,          -- done | live | pending
+    plan_index INTEGER,              -- index into the plan; NULL for system steps (e.g. human approval)
+    state    TEXT NOT NULL,          -- done | live | pending | failed | skipped
     name     TEXT NOT NULL,
     detail   TEXT NOT NULL DEFAULT '',
     at       TEXT
@@ -88,11 +101,17 @@ CREATE TABLE IF NOT EXISTS metrics (
 """
 
 
+def connect(path):
+    """Open a connection; also used by the background task runner, which has no request context."""
+    db = sqlite3.connect(path, timeout=10)
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA foreign_keys = ON")
+    return db
+
+
 def get_db():
     if "db" not in g:
-        g.db = sqlite3.connect(current_app.config["DATABASE_PATH"])
-        g.db.row_factory = sqlite3.Row
-        g.db.execute("PRAGMA foreign_keys = ON")
+        g.db = connect(current_app.config["DATABASE_PATH"])
     return g.db
 
 
@@ -111,6 +130,7 @@ def init_db(app):
     app.teardown_appcontext(close_db)
     with app.app_context():
         db = get_db()
+        db.execute("PRAGMA journal_mode = WAL")
         db.executescript(SCHEMA)
         seed_if_empty(db)
         db.commit()

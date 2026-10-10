@@ -83,18 +83,25 @@ export default function TaskDrawer({ task: ref, open, onClose }) {
             </div>
           ))}
         </div>
-        <div className="drawer-section">
-          <h3>Output preview</h3>
-          <div className="output-box">
-            9 personalized follow-up drafts are ready for review. 3 records were excluded based on the active conversation policy. Emails will not be sent until approved.
+        {task.output ? (
+          <div className="drawer-section">
+            <h3>Output preview</h3>
+            <div className="output-box" style={{ whiteSpace: 'pre-line' }}>
+              {task.output}
+            </div>
           </div>
-        </div>
+        ) : null}
         <div style={{ display: 'flex', gap: 8, marginTop: 15 }}>
           <button className="btn" onClick={onClose}>
             Close
           </button>
-          <button className="btn primary" onClick={() => navigate('/approvals')}>
-            Review approval
+          {task.status === 'Awaiting approval' ? (
+            <button className="btn primary" onClick={() => navigate('/approvals')}>
+              Review approval
+            </button>
+          ) : null}
+          <button className="btn" onClick={() => navigate('/command?task=' + task.id)}>
+            Open in Command Center
           </button>
           <button className="btn" onClick={() => toast('Retry queued · Demo only')}>
             <Icon name="refresh" /> Retry

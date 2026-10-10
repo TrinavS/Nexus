@@ -6,8 +6,8 @@ import Metric from '../components/ui/Metric'
 import DemoBanner from '../components/ui/DemoBanner'
 import CommandBox from '../components/ui/CommandBox'
 import { useDrawer } from '../context/drawer'
-import { useToast } from '../context/toast'
 import { useApi } from '../hooks/useApi'
+import { useStartTask } from '../hooks/useStartTask'
 
 const suggestions = [
   { command: 'Generate an invoice for Northstar Studio for $1,240', label: 'Generate an invoice' },
@@ -18,7 +18,6 @@ const suggestions = [
 
 export default function Dashboard() {
   const navigate = useNavigate()
-  const toast = useToast()
   const { openTask } = useDrawer()
   const { data: stats } = useApi('/api/dashboard/stats')
   const { data: tasksData } = useApi('/api/tasks/?limit=5')
@@ -28,15 +27,7 @@ export default function Dashboard() {
   const [command, setCommand] = useState('')
   const textareaRef = useRef(null)
 
-  function startTask(text) {
-    const value = (text || '').trim()
-    if (!value) {
-      toast('Add a task description to get started.')
-      return
-    }
-    navigate('/command', { state: { task: value } })
-    toast('Task started · Nexus is checking the plan.')
-  }
+  const startTask = useStartTask()
 
   return (
     <>

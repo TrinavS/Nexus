@@ -5,6 +5,7 @@ from werkzeug.exceptions import HTTPException
 from .src.config import Config
 from .src.db import init_db
 from .src.routes.agents import agents_bp
+from .src.routes.ai_routes import ai_bp
 from .src.routes.approvals import approvals_bp
 from .src.routes.audit import audit_bp
 from .src.routes.health import health_bp
@@ -21,7 +22,7 @@ def create_app(config=None):
     CORS(app, resources={r"/api/*": {"origins": app.config["CORS_ORIGINS"]}})
     init_db(app)
 
-    for bp in (health_bp, agents_bp, tasks_bp, approvals_bp, audit_bp, workspace_bp):
+    for bp in (health_bp, ai_bp, agents_bp, tasks_bp, approvals_bp, audit_bp, workspace_bp):
         app.register_blueprint(bp)
 
     @app.errorhandler(HTTPException)

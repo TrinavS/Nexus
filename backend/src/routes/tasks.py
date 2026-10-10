@@ -1,11 +1,12 @@
-from flask import Blueprint, abort, request
+from flask import Blueprint, abort, current_app, request
 
+from ..ai.agent import start_task
 from ..db import get_db
-from ..timefmt import clock_seconds, day_label
+from ..timefmt import clock_label, clock_seconds, day_label, now_iso
 
 tasks_bp = Blueprint("tasks", __name__, url_prefix="/api/tasks")
 
-_SELECT = "SELECT t.*, a.name AS agent FROM tasks t JOIN agents a ON a.id = t.agent_id"
+_SELECT = "SELECT t.*, COALESCE(a.name, 'Nexus Agent') AS agent FROM tasks t LEFT JOIN agents a ON a.id = t.agent_id"
 
 
 def serialize_task(r):
@@ -44,8 +45,12 @@ def get_task(task_id):
     if row is None:
         abort(404, "Task not found")
     steps = db.execute("SELECT * FROM task_steps WHERE task_id = ? ORDER BY position", (task_id,)).fetchall()
+    messages = db.execute("SELECT * FROM task_messages WHERE task_id = ? ORDER BY id", (task_id,)).fetchall()
     return {
         **serialize_task(row),
+        "request": row["request"],
+        "output": row["output"],
+        "messages": [{"role": m["role"], "content": m["content"], "time": clock_label(m["created_at"])} for m in messages],
         "steps": [
             {
                 "state": s["state"],
@@ -56,3 +61,25 @@ def get_task(task_id):
             for s in steps
         ],
     }
+
+
+@tasks_bp.post("/")
+def create_task():
+    text = ((request.get_json(silent=True) or {}).get("text") or "").strip()
+    if not text:
+        abort(400, "Describe the task to get started.")
+    if len(text) > 1000:
+        abort(400, "Keep the task under 1,000 characters.")
+
+    db = get_db()
+    number = (db.execute("SELECT MAX(CAST(SUBSTR(id, 5) AS INTEGER)) FROM tasks").fetchone()[0] or 2041) + 1
+    task_id, now = f"NXS-{number}", now_iso()
+    db.execute(
+        "INSERT INTO tasks (id, name, agent_id, created_by, status, started_at, updated_at, request) VALUES (?,?,?,?,?,?,?,?)",
+        (task_id, text if len(text) <= 80 else text[:77] + "…", None, current_app.config["CURRENT_USER"], "In Progress", now, now, text),
+    )
+    db.execute("INSERT INTO task_messages (task_id, role, content, created_at) VALUES (?,?,?,?)", (task_id, "user", text, now))
+    db.commit()
+
+    start_task(current_app._get_current_object(), task_id)
+    return get_task(task_id), 201

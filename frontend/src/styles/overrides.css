@@ -14,3 +14,6 @@ button.toggle {
 a.nav-item.active {
   color: #fff;
 }
+
+.timeline-step.failed .step-dot{background:#fdecea;border-color:#f0a8a0;color:#b42318}
+.timeline-step.skipped .step-name,.timeline-step.skipped .step-detail{color:#b8bdc7;text-decoration:line-through}

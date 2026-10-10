@@ -91,6 +91,19 @@ KNOWLEDGE = [
     ("Brand voice guide", "Approved · Updated Sep 28", "How Nexus drafts clear, helpful customer messages", "file"),
 ]
 
+MESSAGES = {
+    "NXS-2048": [
+        ("user", "Send follow-up emails to leads from last week. Personalize the message based on their company and where they are in the pipeline.", _at(0, 9, 42, 0)),
+        ("agent", "I found **12 leads added last week** in the demo CRM. I’ll review their records, prepare relevant drafts, and pause for your approval before anything is sent.", _at(0, 9, 42, 5)),
+        ("agent", "**Progress update**\n9 lead records are eligible. 3 were excluded because they already have an active conversation. Drafts are ready for review.", _at(0, 9, 42, 15)),
+    ],
+}
+
+OUTPUTS = {
+    "NXS-2048": "9 personalized follow-up drafts are ready for review. 3 records were excluded based on the active conversation policy. Emails will not be sent until approved.",
+    "NXS-2045": "Duplicate payment of $2,480.00 found on INV-2084. A refund is prepared and waiting for manager approval.",
+}
+
 # Baselines for the dashboard tiles that aren't derived from live rows.
 METRICS = {"tasks_completed_month": 2847, "time_saved_hours": 186}
 
@@ -115,6 +128,11 @@ def seed_if_empty(db):
                 "INSERT INTO task_steps (task_id, position, state, name, detail, at) VALUES (?,?,?,?,?,?)",
                 (tid, pos, state, name, detail, at),
             )
+
+    for tid, msgs in MESSAGES.items():
+        db.executemany("INSERT INTO task_messages (task_id, role, content, created_at) VALUES (?,?,?,?)", [(tid, *m) for m in msgs])
+    for tid, out in OUTPUTS.items():
+        db.execute("UPDATE tasks SET output = ? WHERE id = ?", (out, tid))
 
     db.executemany(
         "INSERT INTO approvals (id, task_id, person, initials, agent, description, amount, requested_at, risk, context) "
