@@ -173,8 +173,6 @@ def _resume(db, app, task_id, approved, decided_by):
     verdict = "Approved" if approved else "Rejected"
     db.execute("UPDATE task_steps SET state = 'done', detail = ?, at = ? WHERE task_id = ? AND plan_index IS NULL AND state = 'live'",
                (f"{verdict} by {decided_by}", now_iso(), task_id))
-    _audit(db, decided_by, agent, f"Approval {verdict.lower()}", task["name"], "Success" if approved else "Rejected",
-           f"{verdict} by {decided_by}", "shield")
 
     if not approved:
         db.execute("UPDATE task_steps SET state = 'skipped', detail = 'Skipped · request rejected' WHERE task_id = ? AND state = 'pending'", (task_id,))

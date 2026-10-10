@@ -15,18 +15,23 @@ export function useApi(path, { until, intervalMs = 1000 } = {}) {
     if (!path) return
     let cancelled = false
     let timer
-    const load = () =>
-      api(path)
+    const load = () => {
+      clearTimeout(timer)
+      return api(path)
         .then((data) => {
           if (cancelled) return
           setResult({ path, data, error: null })
           if (untilRef.current && !untilRef.current(data)) timer = setTimeout(load, intervalMs)
         })
         .catch((error) => !cancelled && setResult({ path, data: null, error: error.message }))
+    }
     load()
+    // Anything that changes server state can fire `nexus:changed` to refresh every visible list.
+    window.addEventListener('nexus:changed', load)
     return () => {
       cancelled = true
       clearTimeout(timer)
+      window.removeEventListener('nexus:changed', load)
     }
   }, [path, intervalMs])
 

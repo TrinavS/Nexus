@@ -2,8 +2,12 @@ import { Fragment } from 'react'
 import { NavLink } from 'react-router-dom'
 import Icon from '../../icons/Icon'
 import { pages } from '../../data/navigation'
+import { useApi } from '../../hooks/useApi'
 
 export default function Sidebar() {
+  // Badge counts: refresh every 5s, and immediately after any `nexus:changed` event.
+  const { data: stats } = useApi('/api/dashboard/stats', { until: () => false, intervalMs: 5000 })
+  const counts = { tasks: stats?.openTasks, approvals: stats?.pendingApprovals }
   const items = pages.map((p, i) => ({
     page: p,
     showGroup: Boolean(p.group) && p.group !== (pages[i - 1]?.group || ''),
@@ -32,7 +36,7 @@ export default function Sidebar() {
             >
               <Icon name={p.icon} />
               <span>{p.label}</span>
-              {p.count && <span className="nav-count">{p.count}</span>}
+              {counts[p.id] > 0 && <span className="nav-count">{counts[p.id]}</span>}
             </NavLink>
           </Fragment>
         ))}

@@ -44,6 +44,7 @@ def dashboard_stats():
         "activeAgents": one("SELECT COUNT(*) FROM agents WHERE status = 'Active'"),
         "totalAgents": one("SELECT COUNT(*) FROM agents"),
         "tasksCompleted": int(metrics["tasks_completed_month"]) + one("SELECT COUNT(*) FROM tasks WHERE status = 'Completed'"),
+        "openTasks": one("SELECT COUNT(*) FROM tasks WHERE status IN ('In Progress', 'Awaiting approval')"),
         "pendingApprovals": one("SELECT COUNT(*) FROM approvals WHERE status = 'pending'"),
         "timeSavedHours": int(metrics["time_saved_hours"]),
     }

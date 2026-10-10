@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { api } from '../api'
 import Icon from '../icons/Icon'
 import Badge from '../components/ui/Badge'
 import PageHeading from '../components/ui/PageHeading'
@@ -6,8 +7,9 @@ import { useToast } from '../context/toast'
 import LoadState from '../components/ui/LoadState'
 import { useApi } from '../hooks/useApi'
 
-function DecisionModal({ approval, decision, onClose, onConfirm }) {
+function DecisionModal({ approval, decision, onClose, onConfirm, busy }) {
   const verb = decision === 'approve' ? 'Approve action' : 'Reject request'
+  const [note, setNote] = useState('')
 
   useEffect(() => {
     const onKey = (e) => {
@@ -39,11 +41,18 @@ function DecisionModal({ approval, decision, onClose, onConfirm }) {
             {approval.amount} · {approval.id}
           </span>
         </div>
+        <textarea
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          maxLength={300}
+          placeholder="Add a note for the audit log (optional)"
+          style={{ width: '100%', height: 54, margin: '10px 0 2px', padding: 8, fontSize: 10, border: '1px solid #e6e7ed', borderRadius: 8, resize: 'none' }}
+        />
         <div className="modal-actions">
           <button className="btn" onClick={onClose}>
             Go back
           </button>
-          <button className={'btn ' + (decision === 'approve' ? 'primary' : 'danger')} onClick={onConfirm}>
+          <button className={'btn ' + (decision === 'approve' ? 'primary' : 'danger')} disabled={busy} onClick={() => onConfirm(note.trim())}>
             {verb}
           </button>
         </div>
@@ -52,12 +61,27 @@ function DecisionModal({ approval, decision, onClose, onConfirm }) {
   )
 }
 
-function ApprovalCard({ approval: a, expanded, onToggleReview, onDecision, decided }) {
-  if (decided) {
+function ApprovalCard({ approval: a, expanded, onToggleReview, onDecision }) {
+  if (a.status !== 'pending') {
+    const verdict = a.status === 'approved' ? 'Approved' : 'Rejected'
     return (
-      <article className="card approval-card" style={{ opacity: 0.55 }}>
-        <div style={{ padding: 12, fontSize: 11, color: '#536071' }}>
-          <Badge status={decided} /> &nbsp; {a.id} · {decided} by Sarah Chen just now. Demo decision recorded.
+      <article className="card approval-card">
+        <div className="approval-head">
+          <div className="approval-who">
+            <span className="avatar purple">{a.initials}</span>
+            <div>
+              <h3>{a.agent} · {a.id}</h3>
+              <p>
+                Requested by {a.person} · {a.requested}
+              </p>
+            </div>
+          </div>
+          <Badge status={verdict} />
+        </div>
+        <div className="approval-description" dangerouslySetInnerHTML={{ __html: a.desc }} />
+        <div style={{ fontSize: 10, color: '#687181' }}>
+          {verdict} by {a.decidedBy} · {a.decidedAt}
+          {a.note ? ' · “' + a.note + '”' : ''} · {a.amount}
         </div>
       </article>
     )
@@ -129,18 +153,26 @@ export default function Approvals() {
   const toast = useToast()
   const [expanded, setExpanded] = useState({})
   const [decision, setDecision] = useState(null)
-  const [decided, setDecided] = useState({})
-  const { data, loading, error } = useApi('/api/approvals/?status=pending')
+  const [tab, setTab] = useState('pending')
+  const [busy, setBusy] = useState(false)
+  const { data, loading, error } = useApi('/api/approvals/?status=' + tab)
   const approvalData = data?.approvals ?? []
+  const counts = data?.counts ?? { pending: 0, approved: 0, rejected: 0 }
 
   const pending = approvalData.find((a) => a.id === decision?.id)
 
-  function confirmDecision() {
-    if (decision) {
-      const label = decision.decision === 'approve' ? 'Approved' : 'Rejected'
-      setDecided((prev) => ({ ...prev, [decision.id]: label }))
-      toast(label + ' · Demo decision recorded.')
+  async function confirmDecision(note) {
+    if (!decision) return
+    setBusy(true)
+    try {
+      await api(`/api/approvals/${decision.id}/${decision.decision}`, { method: 'POST', body: JSON.stringify({ note }) })
+      toast((decision.decision === 'approve' ? 'Approved' : 'Rejected') + ' · ' + decision.id)
+    } catch (e) {
+      toast(e.message)
+    } finally {
+      setBusy(false)
       setDecision(null)
+      window.dispatchEvent(new Event('nexus:changed')) // refresh the list, tabs and sidebar badges
     }
   }
 
@@ -151,7 +183,7 @@ export default function Approvals() {
         title="Approval center"
         desc="Sensitive actions always pause here. Review the context before authorizing an agent to proceed."
       >
-        <button className="btn">
+        <button className="btn" onClick={() => setTab('approved')}>
           <Icon name="file" /> Approval history
         </button>
       </PageHeading>
@@ -160,24 +192,28 @@ export default function Approvals() {
         Manager authorization is required. No payment, message, or external action is approved automatically.
       </div>
       <div className="tabs">
-        <button className="tab active">
-          Pending review <span className="count-pill">{approvalData.length}</span>
+        <button className={'tab' + (tab === 'pending' ? ' active' : '')} onClick={() => setTab('pending')}>
+          Pending review <span className="count-pill">{counts.pending}</span>
         </button>
-        <button className="tab" onClick={() => toast('Approved requests · Demo only')}>
+        <button className={'tab' + (tab === 'approved' ? ' active' : '')} onClick={() => setTab('approved')}>
           Approved
         </button>
-        <button className="tab" onClick={() => toast('Rejected requests · Demo only')}>
+        <button className={'tab' + (tab === 'rejected' ? ' active' : '')} onClick={() => setTab('rejected')}>
           Rejected
         </button>
       </div>
       <LoadState loading={loading} error={error}>
       <div className="approval-list">
+        {approvalData.length === 0 ? (
+          <div style={{ padding: 28, textAlign: 'center', color: '#9097a5', fontSize: 11 }}>
+            {tab === 'pending' ? 'Nothing is waiting for review.' : `No ${tab} requests yet.`}
+          </div>
+        ) : null}
         {approvalData.map((a) => (
           <ApprovalCard
             key={a.id}
             approval={a}
             expanded={!!expanded[a.id]}
-            decided={decided[a.id]}
             onToggleReview={(id) => setExpanded((prev) => ({ ...prev, [id]: !prev[id] }))}
             onDecision={(id, kind) => setDecision({ id, decision: kind })}
           />
@@ -190,6 +226,7 @@ export default function Approvals() {
           decision={decision.decision}
           onClose={() => setDecision(null)}
           onConfirm={confirmDecision}
+          busy={busy}
         />
       )}
     </>

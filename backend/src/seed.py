@@ -1,5 +1,8 @@
 """Demo data mirroring the original frontend/src/data/*.js files."""
+import json
 from datetime import datetime, timedelta
+
+from .ai.tools import INVOICES
 
 
 def _at(days_ago, hh, mm, ss=0):
@@ -32,22 +35,38 @@ TASKS = [
 
 STEPS = {
     "NXS-2048": [
-        ("done", "Checked CRM records", "Salesforce demo workspace searched", _at(0, 9, 42, 6)),
-        ("done", "Reviewed 12 leads", "12 records matched · 3 excluded by rules", _at(0, 9, 42, 8)),
-        ("done", "Drafted 9 emails", "Personalized drafts prepared for 9 leads", _at(0, 9, 42, 14)),
-        ("live", "Requested human approval", "Review required before emails are sent", None),
-        ("pending", "Sending emails", "Runs only after approval", None),
+        ("done", "Checked CRM records", "Salesforce demo workspace searched", _at(0, 9, 42, 6), None),
+        ("done", "Reviewed 12 leads", "12 records matched · 3 excluded by rules", _at(0, 9, 42, 8), None),
+        ("done", "Drafted 9 emails", "Personalized drafts prepared for 9 leads", _at(0, 9, 42, 14), None),
+        ("live", "Requested human approval", "Review required before emails are sent", None, None),
+        ("pending", "Sending emails", "Runs only after approval", None, None),
     ],
+    # (state, name, detail, at, plan_index) - NXS-2045 is a real paused task: approving APR-1048 runs the refund.
     "NXS-2045": [
-        ("done", "Retrieved invoice details", "INV-2084 read from demo billing", _at(0, 8, 41, 2)),
-        ("done", "Agent policy checked", "Refund amount exceeds $1,000 review threshold", _at(0, 8, 41, 4)),
-        ("live", "Requested human approval", "Manager review required", None),
-        ("pending", "Issuing refund", "Runs only after approval", None),
+        ("done", "Retrieve invoice details", "INV-2084 · Northstar Studio · $2,480.00 · Paid (duplicate charge)", _at(0, 8, 41, 2), 0),
+        ("live", "Human approval", "Refund exceeds the $1,000.00 review threshold", None, None),
+        ("pending", "Issue refund", "", None, 1),
     ],
     "NXS-2044": [
-        ("done", "Supplier search started", "Packaging vendors", _at(1, 16, 32, 5)),
-        ("failed", "Supplier search failed", "Vendor directory timed out", _at(1, 16, 32, 20)),
+        ("done", "Supplier search started", "Packaging vendors", _at(1, 16, 32, 5), None),
+        ("failed", "Supplier search failed", "Vendor directory timed out", _at(1, 16, 32, 20), None),
     ],
+}
+
+PLANS = {
+    "NXS-2045": (
+        {
+            "title": "Refund request · INV-2084",
+            "agent": "Finance Agent",
+            "summary": "Look up the invoice, then refund it.",
+            "notes": [],
+            "steps": [
+                {"name": "Retrieve invoice details", "detail": "Read INV-2084 from billing", "tool": "get_invoice", "args": {"invoice_id": "INV-2084"}},
+                {"name": "Issue refund", "detail": "Refund the duplicate payment", "tool": "issue_refund", "args": {"invoice_id": "INV-2084", "amount": 2480.0}},
+            ],
+        },
+        {"approved": [], "awaiting": 1, "invoice": INVOICES["INV-2084"]},
+    ),
 }
 
 APPROVALS = [
@@ -123,11 +142,13 @@ def seed_if_empty(db):
             (tid, name, agent_ids[agent], by, status, started, started),
         )
     for tid, steps in STEPS.items():
-        for pos, (state, name, detail, at) in enumerate(steps):
+        for pos, (state, name, detail, at, plan_index) in enumerate(steps):
             db.execute(
-                "INSERT INTO task_steps (task_id, position, state, name, detail, at) VALUES (?,?,?,?,?,?)",
-                (tid, pos, state, name, detail, at),
+                "INSERT INTO task_steps (task_id, position, plan_index, state, name, detail, at) VALUES (?,?,?,?,?,?,?)",
+                (tid, pos, plan_index, state, name, detail, at),
             )
+    for tid, (plan, ctx) in PLANS.items():
+        db.execute("UPDATE tasks SET plan_json = ?, ctx_json = ? WHERE id = ?", (json.dumps(plan), json.dumps(ctx), tid))
 
     for tid, msgs in MESSAGES.items():
         db.executemany("INSERT INTO task_messages (task_id, role, content, created_at) VALUES (?,?,?,?)", [(tid, *m) for m in msgs])

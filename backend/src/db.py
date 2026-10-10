@@ -61,7 +61,8 @@ CREATE TABLE IF NOT EXISTS approvals (
     status       TEXT NOT NULL DEFAULT 'pending',   -- pending | approved | rejected
     requested_at TEXT NOT NULL,
     decided_at   TEXT,
-    decided_by   TEXT
+    decided_by   TEXT,
+    decision_note TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS audit_log (

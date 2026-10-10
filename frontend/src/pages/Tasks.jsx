@@ -7,7 +7,7 @@ import { useDrawer } from '../context/drawer'
 import { useToast } from '../context/toast'
 import { useApi } from '../hooks/useApi'
 
-const statuses = ['All statuses', 'In Progress', 'Completed', 'Awaiting approval', 'Failed']
+const statuses = ['All statuses', 'In Progress', 'Completed', 'Awaiting approval', 'Rejected', 'Failed']
 
 export default function Tasks() {
   const toast = useToast()

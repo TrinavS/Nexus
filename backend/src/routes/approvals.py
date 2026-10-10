@@ -1,7 +1,8 @@
-from flask import Blueprint, request
+from flask import Blueprint, abort, current_app, request
 
 from ..db import get_db
 from ..timefmt import day_label
+from ..workflows.approvals import ApprovalError, decide
 
 approvals_bp = Blueprint("approvals", __name__, url_prefix="/api/approvals")
 
@@ -19,15 +20,43 @@ def serialize_approval(r):
         "risk": r["risk"],
         "context": r["context"],
         "status": r["status"],
+        "decidedAt": day_label(r["decided_at"]) if r["decided_at"] else None,
+        "decidedBy": r["decided_by"],
+        "note": r["decision_note"],
     }
 
 
 @approvals_bp.get("/")
 def list_approvals():
+    db = get_db()
     status = request.args.get("status")
+    if status and status not in ("pending", "approved", "rejected"):
+        abort(400, "status must be pending, approved or rejected")
     sql, args = "SELECT * FROM approvals", []
     if status:
         sql += " WHERE status = ?"
         args.append(status)
-    rows = get_db().execute(sql + " ORDER BY requested_at DESC", args).fetchall()
-    return {"approvals": [serialize_approval(r) for r in rows]}
+    order = "decided_at" if status in ("approved", "rejected") else "requested_at"
+    rows = db.execute(f"{sql} ORDER BY {order} DESC", args).fetchall()
+    counts = {"pending": 0, "approved": 0, "rejected": 0}
+    counts.update({r["status"]: r["n"] for r in db.execute("SELECT status, COUNT(*) AS n FROM approvals GROUP BY status")})
+    return {"approvals": [serialize_approval(r) for r in rows], "counts": counts}
+
+
+def _decide(approval_id, approve):
+    note = str((request.get_json(silent=True) or {}).get("note") or "").strip()[:300]
+    try:
+        row = decide(get_db(), current_app._get_current_object(), approval_id, approve, current_app.config["CURRENT_USER"], note)
+    except ApprovalError as e:
+        abort(e.status, str(e))
+    return serialize_approval(row)
+
+
+@approvals_bp.post("/<approval_id>/approve")
+def approve(approval_id):
+    return _decide(approval_id, True)
+
+
+@approvals_bp.post("/<approval_id>/reject")
+def reject(approval_id):
+    return _decide(approval_id, False)

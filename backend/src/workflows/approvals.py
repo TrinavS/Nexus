@@ -1,1 +1,43 @@
-# Initial commit
+"""Human decisions on paused actions."""
+from ..ai.agent import resume_task
+from ..timefmt import now_iso
+
+
+class ApprovalError(Exception):
+    def __init__(self, message, status):
+        super().__init__(message)
+        self.status = status
+
+
+def decide(db, app, approval_id, approve, decided_by, note=""):
+    """Record the decision exactly once, audit it, and let the paused task continue (or stop)."""
+    approval = db.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone()
+    if approval is None:
+        raise ApprovalError("Approval not found", 404)
+
+    # Atomic: only one caller can flip pending -> decided, so a double click can't run the task twice.
+    status = "approved" if approve else "rejected"
+    changed = db.execute(
+        "UPDATE approvals SET status = ?, decided_at = ?, decided_by = ?, decision_note = ? WHERE id = ? AND status = 'pending'",
+        (status, now_iso(), decided_by, note, approval_id),
+    ).rowcount
+    if not changed:
+        raise ApprovalError(f"This request was already {approval['status']}.", 409)
+
+    task = db.execute("SELECT name FROM tasks WHERE id = ?", (approval["task_id"],)).fetchone() if approval["task_id"] else None
+    verdict = "Approved" if approve else "Rejected"
+    detail = f"{verdict} by {decided_by}"
+    if decided_by == approval["person"]:
+        detail += " (self-approved: requester and reviewer are the same person)"
+    if note:
+        detail += f" · “{note}”"
+    db.execute(
+        "INSERT INTO audit_log (ts, actor, agent, action, target, result, detail, icon) VALUES (?,?,?,?,?,?,?,?)",
+        (now_iso(), decided_by, approval["agent"], f"Approval {status}", task["name"] if task else approval_id,
+         "Success" if approve else "Rejected", detail, "shield"),
+    )
+    db.commit()
+
+    if approval["task_id"]:
+        resume_task(app, approval["task_id"], approve, decided_by)
+    return db.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone()
