@@ -1,7 +1,9 @@
 import Icon from '../../icons/Icon'
+import { useSettings } from '../../hooks/useSettings'
 import { FIELDS, INTENTS, OPS, TYPES } from './nodeTypes'
 
 export default function NodeInspector({ node, index, nodes, onChange, onMove, onDelete }) {
+  const limit = useSettings()?.values.discount_limit_pct
   const t = TYPES[node.type]
   const c = node.config
   const setConfig = (patch) => onChange({ config: { ...c, ...patch } })
@@ -113,7 +115,7 @@ export default function NodeInspector({ node, index, nodes, onChange, onMove, on
                 onKeyDown={(e) => (e.key === ' ' || e.key === 'Enter') && (e.preventDefault(), setConfig({ required: !c.required }))}
               />
             </div>
-            {!c.required ? <div className="config-help">Off: this step is left out of runs. Replies over the 15% discount limit are still stopped before they are sent.</div> : null}
+            {!c.required ? <div className="config-help">Off: this step is left out of runs. Replies over the {limit ?? 'configured'}% discount limit are still stopped before they are sent.</div> : null}
           </div>
           <div className="config-field">
             <label htmlFor="wf-note">NOTE FOR THE REVIEWER</label>

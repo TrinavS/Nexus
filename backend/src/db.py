@@ -182,6 +182,11 @@ CREATE TABLE IF NOT EXISTS marketing_messages (
 CREATE INDEX IF NOT EXISTS idx_mm_campaign ON marketing_messages(campaign_id);
 CREATE INDEX IF NOT EXISTS idx_enroll_due ON enrollments(status, next_send_at);
 
+CREATE TABLE IF NOT EXISTS settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL                           -- JSON
+);
+
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL

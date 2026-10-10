@@ -1,4 +1,7 @@
-from flask import Blueprint, abort, current_app, request
+import csv
+import io
+
+from flask import Blueprint, Response, abort, current_app, request
 
 from .. import audit, billing
 from ..ai.agent import start_task
@@ -25,10 +28,18 @@ def serialize_task(r):
 
 @tasks_bp.get("/")
 def list_tasks():
+    return {"tasks": [serialize_task(r) for r in _filtered()]}
+
+
+def _filtered():
+    """Tasks matching the query string (shared by the list and the CSV export)."""
     sql, args = _SELECT + " WHERE 1=1", []
     if status := request.args.get("status"):
         sql += " AND t.status = ?"
         args.append(status)
+    if agent := request.args.get("agent"):
+        sql += " AND COALESCE(a.name, 'Nexus Agent') = ?"
+        args.append(agent)
     if q := request.args.get("q", "").strip():
         sql += " AND (t.name LIKE ? OR a.name LIKE ? OR t.created_by LIKE ? OR t.id LIKE ?)"
         args += [f"%{q}%"] * 4
@@ -36,8 +47,19 @@ def list_tasks():
     if limit := request.args.get("limit", type=int):
         sql += " LIMIT ?"
         args.append(limit)
-    rows = get_db().execute(sql, args).fetchall()
-    return {"tasks": [serialize_task(r) for r in rows]}
+    return get_db().execute(sql, args).fetchall()
+
+
+@tasks_bp.get("/export")
+def export_tasks():
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(["task_id", "name", "agent", "created_by", "status", "started"])
+    for r in _filtered():
+        t = serialize_task(r)
+        # Prefix cells a spreadsheet would treat as formulas (CSV injection).
+        w.writerow([("'" + c) if isinstance(c, str) and c[:1] in "=+-@" else c for c in (t["id"], t["name"], t["agent"], t["by"], t["status"], t["started"])])
+    return Response(out.getvalue(), mimetype="text/csv", headers={"Content-Disposition": 'attachment; filename="nexus-tasks.csv"'})
 
 
 @tasks_bp.get("/<task_id>")

@@ -7,6 +7,7 @@ import PageHeading from '../components/ui/PageHeading'
 import { useToast } from '../context/toast'
 import LoadState from '../components/ui/LoadState'
 import { useApi } from '../hooks/useApi'
+import { useSettings } from '../hooks/useSettings'
 
 function DecisionModal({ approval, decision, onClose, onConfirm, busy }) {
   const verb = decision === 'approve' ? 'Approve action' : 'Reject request'
@@ -172,6 +173,7 @@ export default function Approvals() {
   const [expanded, setExpanded] = useState({})
   const [decision, setDecision] = useState(null)
   const [tab, setTab] = useState('pending')
+  const policy = useSettings()?.values
   const [busy, setBusy] = useState(false)
   const { data, loading, error } = useApi('/api/approvals/?status=' + tab)
   const approvalData = data?.approvals ?? []
@@ -225,7 +227,7 @@ export default function Approvals() {
         {approvalData.length === 0 ? (
           <div style={{ padding: 28, textAlign: 'center', color: '#9097a5', fontSize: 11 }}>
             {tab === 'pending'
-              ? 'Nothing is waiting for review. When an agent reaches a sensitive step (an email, a refund over $1,000, a discount over 15%) it pauses here.'
+              ? `Nothing is waiting for review. When an agent reaches a sensitive step (an email, a refund over $${policy ? policy.refund_review_threshold.toLocaleString() : '…'}, a discount over ${policy ? policy.discount_limit_pct : '…'}%) it pauses here.`
               : `No ${tab} requests yet.`}
           </div>
         ) : null}

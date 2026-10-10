@@ -15,7 +15,7 @@ import re
 from datetime import datetime, timedelta
 from html import escape
 
-from . import audit, billing, crm
+from . import audit, billing, connectors, crm
 from .ai import llm
 from .ai.ollama import OllamaError
 from .timefmt import now_iso
@@ -191,6 +191,8 @@ def launch(db, campaign, user):
         raise MarketingError(f"A {campaign['status'].replace('_', ' ')} campaign can't be launched.", 409)
     aud = json.loads(campaign["audience_json"])
     steps = json.loads(campaign["steps_json"])
+    if connectors.is_off(db, "Email"):
+        raise MarketingError(connectors.off_message("Email"), 409)
     recipients, _ = audience(db, aud)
     if not recipients:
         raise MarketingError("No contacts match this audience, so there is nobody to email. Widen the audience or add contacts in the CRM.")
@@ -285,6 +287,8 @@ def process_due(db, simulate_engagement=None):
     from flask import current_app
     if simulate_engagement is None:
         simulate_engagement = current_app.config.get("MARKETING_SIMULATE_ENGAGEMENT", True)
+    if connectors.is_off(db, "Email"):
+        return 0   # emails wait until the connector is switched back on
     sent_by_campaign = {}
     now = now_iso()
     due = db.execute(

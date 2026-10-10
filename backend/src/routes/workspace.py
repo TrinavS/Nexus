@@ -3,12 +3,12 @@ from datetime import datetime
 
 from flask import Blueprint, abort, current_app, request
 
+from .. import audit, settings as ws
 from ..db import get_db
 from .agents import RUNNING, active_agent_ids
 
 workspace_bp = Blueprint("workspace", __name__, url_prefix="/api")
 
-MINUTES_SAVED_PER_TASK = 10   # a stated estimate, shown as such in the UI
 
 
 @workspace_bp.get("/me")
@@ -29,13 +29,34 @@ def list_integrations():
                 "desc": r["description"],
                 "brand": r["brand"],
                 "icon": r["icon"],
-                "status": r["status"],
+                "status": r["status"] if r["connected"] or not r["used_by"] else "Switched off",
                 "connected": bool(r["connected"]),
+                "available": bool(r["used_by"]),     # a connector nothing uses yet (Slack) can't be switched on
                 "usedBy": r["used_by"],
             }
             for r in rows
         ]
     }
+
+
+@workspace_bp.put("/integrations/<int:integration_id>")
+def switch_integration(integration_id):
+    """Turn a connector on or off. While it is off, the agent tools that rely on it refuse to run."""
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body.get("connected"), bool):
+        abort(400, "Say whether it should be connected (true or false).")
+    db = get_db()
+    row = db.execute("SELECT * FROM integrations WHERE id = ?", (integration_id,)).fetchone()
+    if row is None:
+        abort(404, "Integration not found")
+    if not row["used_by"]:
+        abort(409, f"{row['name']} isn't available yet.")
+    if bool(row["connected"]) != body["connected"]:
+        db.execute("UPDATE integrations SET connected = ? WHERE id = ?", (int(body["connected"]), integration_id))
+        db.commit()
+        audit.log(db, current_app.config["CURRENT_USER"], "Integrations", "Integration switched " + ("on" if body["connected"] else "off"), row["name"], "Success",
+                  f"Used by: {row['used_by']}", "plug", None, "system")
+    return next(i for i in list_integrations()["integrations"] if i["id"] == integration_id)
 
 
 def _knowledge(r):
@@ -86,6 +107,7 @@ def dashboard_stats():
     one = lambda sql, *a: db.execute(sql, a).fetchone()[0]  # noqa: E731
     month_start = datetime.now().replace(day=1, hour=0, minute=0, second=0, microsecond=0).isoformat(timespec="seconds")
     completed = one("SELECT COUNT(*) FROM tasks WHERE status = 'Completed' AND started_at >= ?", month_start)
+    minutes = ws.get_all(db)["minutes_saved_per_task"]
     return {
         "activeAgents": len(active_agent_ids(db)),
         "totalAgents": one("SELECT COUNT(*) FROM agents"),
@@ -93,6 +115,6 @@ def dashboard_stats():
         "totalTasks": one("SELECT COUNT(*) FROM tasks"),
         "openTasks": one(f"SELECT COUNT(*) FROM tasks WHERE status IN {RUNNING}"),
         "pendingApprovals": one("SELECT COUNT(*) FROM approvals WHERE status = 'pending'"),
-        "timeSavedMinutes": completed * MINUTES_SAVED_PER_TASK,
-        "minutesPerTask": MINUTES_SAVED_PER_TASK,
+        "timeSavedMinutes": completed * minutes,
+        "minutesPerTask": minutes,
     }

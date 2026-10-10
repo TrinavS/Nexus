@@ -2,12 +2,12 @@ import Icon from '../icons/Icon'
 import PageHeading from '../components/ui/PageHeading'
 import DemoBanner from '../components/ui/DemoBanner'
 import AgentCard from '../components/AgentCard'
-import { useToast } from '../context/toast'
+import { useNavigate } from 'react-router-dom'
 import LoadState from '../components/ui/LoadState'
 import { useApi } from '../hooks/useApi'
 
 export default function Agents() {
-  const toast = useToast()
+  const navigate = useNavigate()
   const { data, loading, error } = useApi('/api/agents')
 
   return (
@@ -17,8 +17,8 @@ export default function Agents() {
         title="AI Agents"
         desc="Purpose-built agents that handle routine work with clear permissions and human oversight."
       >
-        <button className="btn primary" onClick={() => toast('Agent builder opened · Demo only')}>
-          <Icon name="plus" /> Create new agent
+        <button className="btn primary" onClick={() => navigate('/settings?section=agents')}>
+          <Icon name="shield" /> What agents can do
         </button>
       </PageHeading>
       <DemoBanner />

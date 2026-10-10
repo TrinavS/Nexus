@@ -58,6 +58,13 @@ def _preview(eligible, left_out):
             "sample": [{"name": r["name"], "company": r["company"], "email": r["email"], "stage": r["stage"]} for r in eligible[:5]]}
 
 
+@marketing_bp.get("/meta")
+def meta():
+    """The lists the editor offers, so the frontend doesn't keep its own copy."""
+    return {"mergeTags": ["{" + t + "}" for t in marketing.ALLOWED_TAGS], "maxEmails": marketing.MAX_STEPS, "maxDelayDays": marketing.MAX_DELAY_DAYS,
+            "stages": list(crm.STAGES)}
+
+
 @marketing_bp.get("/summary")
 def summary():
     db = get_db()

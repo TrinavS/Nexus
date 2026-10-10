@@ -5,12 +5,14 @@ import { pages } from '../../data/navigation'
 import { useToast } from '../../context/toast'
 import { useApi } from '../../hooks/useApi'
 import { useMe } from '../../hooks/useMe'
+import { useSettings } from '../../hooks/useSettings'
 
 export default function Topbar() {
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const toast = useToast()
   const me = useMe()
+  const workspace = useSettings()?.values.workspace_name ?? 'Workspace'
   const { data: stats } = useApi('/api/dashboard/stats', { until: () => false, intervalMs: 5000 })
   const pending = stats?.pendingApprovals ?? 0
   const searchRef = useRef(null)
@@ -30,7 +32,7 @@ export default function Topbar() {
   return (
     <header className="topbar">
       <div className="crumb">
-        <span>Workspace</span>
+        <span>{workspace}</span>
         <Icon name="down" size={12} />
         <strong>{current.label}</strong>
       </div>

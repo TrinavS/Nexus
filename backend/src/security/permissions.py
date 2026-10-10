@@ -6,9 +6,9 @@ past a policy check.
 from dataclasses import dataclass
 from html import escape
 
-REFUND_REVIEW_THRESHOLD = 1000   # refunds above this need a manager
-DISCOUNT_LIMIT_PCT = 15          # discounts above this need a manager
-INVOICE_REVIEW_THRESHOLD = 5000
+# The numbers (refund and discount limits...) are workspace settings stored in the database; see settings.py.
+# `check` receives them as `policy`; these fallbacks only apply when it is called without one.
+DEFAULT_POLICY = {"refund_review_threshold": 1000, "refund_high_risk_threshold": 5000, "discount_limit_pct": 15, "invoice_review_threshold": 5000}
 
 # Tools that only talk; any agent may use them. A plan made of nothing else goes to the general-purpose Nexus Agent.
 CHAT_TOOLS = {"respond", "answer_question"}
@@ -39,8 +39,11 @@ def _money(v):
     return f"${v:,.2f}"
 
 
-def check(tool, args, ctx):
+def check(tool, args, ctx, policy=None):
     """Return a Decision if this step needs human approval, else None."""
+    policy = policy or DEFAULT_POLICY
+    refund_limit, refund_high = policy["refund_review_threshold"], policy["refund_high_risk_threshold"]
+    discount_limit, invoice_limit = policy["discount_limit_pct"], policy["invoice_review_threshold"]
     if tool == "send_emails":
         n = len(ctx.get("drafts", []))
         return Decision(
@@ -54,12 +57,12 @@ def check(tool, args, ctx):
 
     if tool == "issue_refund":
         amount = args.get("amount") or ctx.get("invoice", {}).get("amount") or 0
-        if amount > REFUND_REVIEW_THRESHOLD:
+        if amount > refund_limit:
             invoice = args.get("invoice_id") or ctx.get("invoice", {}).get("id", "the invoice")
             customer = ctx.get("invoice", {}).get("customer", "the customer")
             return Decision(
-                "High" if amount > 5000 else "Medium",
-                f"Refund exceeds the {_money(REFUND_REVIEW_THRESHOLD)} review threshold",
+                "High" if amount > refund_high else "Medium",
+                f"Refund exceeds the {_money(refund_limit)} review threshold",
                 f"Issue a refund to <strong>{escape(str(customer))}</strong> on invoice {escape(str(invoice))}.",
                 _money(amount),
                 ctx.get("invoice", {}).get("note", "Amount is above the automatic refund limit."),
@@ -67,14 +70,14 @@ def check(tool, args, ctx):
 
     if tool == "send_discount_offer":
         pct = args.get("discount_pct") or 0
-        if pct > DISCOUNT_LIMIT_PCT:
+        if pct > discount_limit:
             account = escape(str(args.get("customer") or "the account"))
             return Decision(
                 "High",
-                f"Discount exceeds the configured {DISCOUNT_LIMIT_PCT}% limit",
+                f"Discount exceeds the configured {discount_limit:g}% limit",
                 f"Send a discounted offer to <strong>{account}</strong> at {pct:g}% below list price.",
                 f"{pct:g}% off",
-                f"Discount exceeds the configured {DISCOUNT_LIMIT_PCT}% limit.",
+                f"Discount exceeds the configured {discount_limit:g}% limit.",
             )
 
     if tool in ("manager_review", "send_reply"):
@@ -82,16 +85,16 @@ def check(tool, args, ctx):
         pct = facts.get("discount_pct") or 0
         # manager_review always pauses. send_reply is a backstop: even if a workflow was edited to drop the
         # review node, a discount over the limit can't be sent unless a manager has reviewed this run.
-        if tool == "manager_review" or (pct > DISCOUNT_LIMIT_PCT and not ctx.get("reviewed")):
+        if tool == "manager_review" or (pct > discount_limit and not ctx.get("reviewed")):
             company = escape(str(ctx.get("input", {}).get("company", "the customer")))
             price = facts.get("annual_price")
             reply = ctx.get("reply") or {}
-            reason = (f"Discount exceeds the configured {DISCOUNT_LIMIT_PCT}% limit" if pct > DISCOUNT_LIMIT_PCT
+            reason = (f"Discount exceeds the configured {discount_limit:g}% limit" if pct > discount_limit
                       else args.get("reason") or "Manager review requested by this workflow")
             if tool == "send_reply":
                 reason += " and no manager has reviewed this reply"
             return Decision(
-                "High" if pct > DISCOUNT_LIMIT_PCT else "Medium",
+                "High" if pct > discount_limit else "Medium",
                 reason,
                 f"Send a reply to <strong>{company}</strong>" + (f" that discusses a {pct:g}% discount." if pct else "."),
                 f"${price:,} / yr" if price else (f"{pct:g}% off" if pct else "Reply"),
@@ -100,11 +103,11 @@ def check(tool, args, ctx):
 
     if tool == "create_invoice":
         amount = args.get("amount") or 0
-        if amount > INVOICE_REVIEW_THRESHOLD:
+        if amount > invoice_limit:
             customer = escape(str(args.get("customer") or "the customer"))
             return Decision(
                 "Medium",
-                f"Invoice exceeds {_money(INVOICE_REVIEW_THRESHOLD)}",
+                f"Invoice exceeds {_money(invoice_limit)}",
                 f"Create an invoice for <strong>{customer}</strong>.",
                 _money(amount),
                 "Large invoices are reviewed before they are issued.",

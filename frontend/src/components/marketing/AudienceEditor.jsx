@@ -1,13 +1,14 @@
-import { STAGE_ORDER } from './marketingFormat'
+import { useApi } from '../../hooks/useApi'
 
 export default function AudienceEditor({ audience, editable, onChange, preview }) {
+  const { data: meta } = useApi('/api/marketing/meta')
   const toggle = (stage) => onChange({ ...audience, stages: audience.stages.includes(stage) ? audience.stages.filter((s) => s !== stage) : [...audience.stages, stage] })
   const left = preview?.leftOut
 
   return (
     <>
       <div className="mk-chips" role="group" aria-label="Stages">
-        {STAGE_ORDER.map((s) => (
+        {(meta?.stages ?? []).map((s) => (
           <button key={s} className={'mk-chip' + (audience.stages.includes(s) ? ' on' : '')} disabled={!editable} aria-pressed={audience.stages.includes(s)} onClick={() => toggle(s)}>
             {s}
           </button>

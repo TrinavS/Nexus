@@ -7,7 +7,7 @@ import json
 import threading
 import time
 
-from .. import audit
+from .. import audit, connectors, settings
 from ..db import connect
 from ..security.permissions import AGENT_TOOLS, CHAT_TOOLS, GATE_TOOLS, check
 from ..timefmt import now_iso
@@ -149,8 +149,15 @@ def _execute(db, app, task_id, start):
         if s["tool"] not in allowed:
             return _fail(db, task_id, f"{agent} is not allowed to use {s['tool']}.")
 
+        off = connectors.switched_off(db, s["tool"])
+        if off:  # don't ask a manager to approve something that can't run
+            reason = connectors.off_message(off)
+            db.execute("UPDATE task_steps SET state = 'failed', detail = ?, at = ? WHERE task_id = ? AND plan_index = ?", (reason, now_iso(), task_id, i))
+            db.commit()
+            return _fail(db, task_id, f"“{s['name']}” can't run. {reason}")
+
         if i not in ctx["approved"]:
-            decision = check(s["tool"], s["args"], ctx)
+            decision = check(s["tool"], s["args"], ctx, settings.policy(db))
             if decision:
                 return _request_approval(db, task, i, s, decision, ctx)
 

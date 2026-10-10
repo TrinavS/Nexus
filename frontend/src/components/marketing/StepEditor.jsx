@@ -2,11 +2,9 @@ import { useRef, useState } from 'react'
 import { api } from '../../api'
 import Icon from '../../icons/Icon'
 import { useToast } from '../../context/toast'
-import { MERGE_TAGS } from './marketingFormat'
+import { useApi } from '../../hooks/useApi'
 
-const MAX = 5
-
-function Step({ step, index, editable, goal, canRemove, onChange, onRemove }) {
+function Step({ step, index, editable, goal, canRemove, tags, onChange, onRemove }) {
   const toast = useToast()
   const bodyRef = useRef(null)
   const [preview, setPreview] = useState(null)
@@ -75,7 +73,7 @@ function Step({ step, index, editable, goal, canRemove, onChange, onRemove }) {
         {editable ? (
           <div className="mk-tags">
             <small>Insert:</small>
-            {MERGE_TAGS.map((t) => (
+            {tags.map((t) => (
               <button key={t} onClick={() => insert(t)} type="button">
                 {t}
               </button>
@@ -110,6 +108,9 @@ function Step({ step, index, editable, goal, canRemove, onChange, onRemove }) {
 }
 
 export default function StepEditor({ steps, editable, goal, onChange }) {
+  const { data: meta } = useApi('/api/marketing/meta')
+  const tags = meta?.mergeTags ?? []
+  const max = meta?.maxEmails ?? 1
   return (
     <>
       {steps.map((s, i) => (
@@ -120,11 +121,12 @@ export default function StepEditor({ steps, editable, goal, onChange }) {
           editable={editable}
           goal={goal}
           canRemove={steps.length > 1}
+          tags={tags}
           onChange={(next) => onChange(steps.map((x, j) => (j === i ? next : x)))}
           onRemove={() => onChange(steps.filter((_, j) => j !== i))}
         />
       ))}
-      {editable && steps.length < MAX ? (
+      {editable && steps.length < max ? (
         <button className="btn small" onClick={() => onChange([...steps, { subject: '', body: '', delayDays: 3 }])}>
           <Icon name="plus" /> Add a follow-up email
         </button>

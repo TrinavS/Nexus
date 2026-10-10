@@ -5,13 +5,13 @@ import Badge from '../components/ui/Badge'
 import PageHeading from '../components/ui/PageHeading'
 import DemoBanner from '../components/ui/DemoBanner'
 import { useDrawer } from '../context/drawer'
-import { useToast } from '../context/toast'
 import { useApi } from '../hooks/useApi'
 
 const statuses = ['All statuses', 'In Progress', 'Completed', 'Awaiting approval', 'Rejected', 'Failed']
 
 export default function Tasks() {
-  const toast = useToast()
+  const { data: agentList } = useApi('/api/agents')
+  const [agent, setAgent] = useState('')
   const { openTask } = useDrawer()
   const [urlParams] = useSearchParams()
   const [search, setSearch] = useState(urlParams.get('q') || '')
@@ -20,6 +20,7 @@ export default function Tasks() {
   const params = new URLSearchParams()
   if (search.trim()) params.set('q', search.trim())
   if (filter !== 'All statuses') params.set('status', filter)
+  if (agent) params.set('agent', agent)
   const { data, loading, error } = useApi('/api/tasks/?' + params)
   const filtered = data?.tasks ?? []
 
@@ -30,9 +31,9 @@ export default function Tasks() {
         title="Task monitor"
         desc="Search, inspect, and retry work across your AI agents."
       >
-        <button className="btn" onClick={() => toast('Task records exported · Demo only')}>
-          <Icon name="file" /> Export
-        </button>
+        <a className="btn" href={`/api/tasks/export?${params}`} download>
+          <Icon name="file" /> Export CSV
+        </a>
       </PageHeading>
       <DemoBanner />
 
@@ -51,9 +52,13 @@ export default function Tasks() {
             <option key={s}>{s}</option>
           ))}
         </select>
-        <button className="btn" onClick={() => toast('Additional filters · Demo only')}>
-          <Icon name="filter" /> Filters
-        </button>
+        <select className="select" aria-label="Agent" value={agent} onChange={(e) => setAgent(e.target.value)}>
+          <option value="">All agents</option>
+          {(agentList?.agents ?? []).map((a) => (
+            <option key={a.id}>{a.name}</option>
+          ))}
+          <option>Nexus Agent</option>
+        </select>
         <span style={{ marginLeft: 'auto', fontSize: 9, color: '#969daa' }}>{filtered.length} tasks</span>
       </div>
 
