@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 
 from flask import Blueprint, Response, abort, request
 
-from ..audit import CATEGORIES
+from ..audit import CATEGORIES, verify
 from ..db import get_db
 from ..timefmt import clock_seconds, log_stamp
 
@@ -57,6 +57,8 @@ def _serialize(r):
         "category": r["category"],
         "taskId": r["task_id"],
         "taskName": r["task_name"],
+        "previousHash": r["previous_hash"],
+        "eventHash": r["event_hash"],
     }
 
 
@@ -73,6 +75,11 @@ def list_audit():
         [*args, limit, offset],
     ).fetchall()
     return {"events": [_serialize(r) for r in rows], "total": total}
+
+
+@audit_bp.get("/integrity")
+def audit_integrity():
+    return verify(get_db())
 
 
 @audit_bp.get("/filters")
@@ -94,10 +101,11 @@ def export_csv():
     rows = get_db().execute(f"SELECT a.*, t.name AS task_name {_FROM}{where} ORDER BY a.ts DESC, a.id DESC", args).fetchall()
     out = io.StringIO()
     w = csv.writer(out)
-    w.writerow(["timestamp", "actor", "agent", "action", "resource", "outcome", "detail", "category", "task_id"])
+    w.writerow(["event_id", "timestamp", "actor", "agent", "action", "resource", "outcome", "detail", "category", "task_id", "previous_hash", "event_hash"])
     for r in rows:
         # Prefix cells that a spreadsheet would treat as formulas (CSV injection).
-        cells = [r["ts"], r["actor"], r["agent"], r["action"], r["target"], r["result"], r["detail"], r["category"], r["task_id"] or ""]
+        cells = [r["id"], r["ts"], r["actor"], r["agent"], r["action"], r["target"], r["result"], r["detail"],
+                 r["category"], r["task_id"] or "", r["previous_hash"], r["event_hash"]]
         w.writerow([("'" + c) if isinstance(c, str) and c[:1] in "=+-@" else c for c in cells])
     stamp = datetime.now().strftime("%Y%m%d-%H%M")
     return Response(out.getvalue(), mimetype="text/csv", headers={"Content-Disposition": f'attachment; filename="nexus-audit-{stamp}.csv"'})

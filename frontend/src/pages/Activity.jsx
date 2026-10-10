@@ -53,6 +53,7 @@ export default function Activity() {
   const { data, loading, error } = useApi(`/api/audit/?${filterQuery}&limit=${limit}`)
   const { data: options } = useApi('/api/audit/filters')
   const { data: latest } = useApi('/api/audit/?limit=1')
+  const { data: integrity, error: integrityError } = useApi('/api/audit/integrity')
 
   const rows = data?.events ?? []
   const total = data?.total ?? 0
@@ -81,6 +82,14 @@ export default function Activity() {
         </button>
       </PageHeading>
       <DemoBanner />
+
+      <div className={'audit-integrity ' + (integrity?.valid ? 'verified' : integrityError || integrity ? 'issue' : '')} role="status">
+        <Icon name={integrity?.valid ? 'shield' : 'close'} size={14} />
+        <div>
+          <strong>{integrity?.valid ? 'Audit chain verified' : integrityError ? 'Audit integrity unavailable' : integrity ? `Audit integrity issue at event ${integrity.firstInvalidId}` : 'Checking audit integrity…'}</strong>
+          <small>{integrity?.valid ? `${integrity.checkedEvents} events checked · ${integrity.algorithm} chained · edits and deletes blocked` : integrityError ? integrityError : 'The event chain is being checked.'}</small>
+        </div>
+      </div>
 
       <div className="toolbar">
         <label className="filter-search">
@@ -199,6 +208,7 @@ export default function Activity() {
                 <div className="event-time">
                   {e.time} · {e.agent}
                 </div>
+                {e.eventHash ? <div className="audit-hash">SHA-256 · {e.eventHash}</div> : null}
               </div>
             </div>
           ))}

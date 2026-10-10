@@ -10,6 +10,7 @@ import random
 import secrets
 
 from .ai.tools import INVOICES
+from . import audit
 from .workflows.templates import LEAD_QUALIFICATION
 
 
@@ -200,9 +201,8 @@ def _seed_demo_activity(db):
         "VALUES (?,?,?,?,?,?,?,?,?,?)",
         APPROVALS,
     )
-    db.executemany(
-        "INSERT INTO audit_log (ts, actor, agent, action, target, result, detail, icon, task_id, category) VALUES (?,?,?,?,?,?,?,?,?,?)", AUDIT
-    )
+    for ts, actor, agent, action, target, result, detail, icon, task_id, category in AUDIT:
+        audit.log(db, actor, agent, action, target, result, detail, icon, task_id, category, ts=ts)
 
 
 def backfill_knowledge(db):
