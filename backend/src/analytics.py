@@ -245,6 +245,33 @@ def inbox(w):
             "byChannel": by_channel, "byIntent": by_intent, "series": w.series("conversations", "created_at")}
 
 
+def orders(w):
+    """Orders saved by the Orders page. The example orders the page starts with are left out."""
+    db = w.db
+    def fetch(lo, hi):
+        return db.execute("SELECT o.id, o.payment, o.source, o.campaign_id, substr(o.created_at, 1, 10) AS day, SUM(oi.qty * oi.price) AS total FROM orders o JOIN order_items oi ON oi.order_id = o.id "
+                          "WHERE o.is_sample = 0 AND o.created_at >= ? AND o.created_at < ? GROUP BY o.id", (lo, hi)).fetchall()
+    cur, prev = fetch(w.start, w.end), fetch(w.prev_start, w.start)
+    paid = lambda rows: [r for r in rows if r["payment"] == "Paid"]   # noqa: E731
+    total = lambda rows: round(sum(r["total"] for r in rows), 2)       # noqa: E731
+    by_source = {}
+    for r in paid(cur):
+        by_source[r["source"]] = by_source.get(r["source"], 0) + r["total"]
+    attributed = [r for r in paid(cur) if r["campaign_id"]]
+    by_day = {}
+    for r in paid(cur):
+        by_day[r["day"]] = by_day.get(r["day"], 0) + r["total"]
+    return {
+        "revenue": _delta(round(total(paid(cur))), round(total(paid(prev)))), "orders": _delta(len(cur), len(prev)),
+        "avgOrder": round(total(paid(cur)) / len(paid(cur))) if paid(cur) else None,
+        "refunded": round(total([r for r in cur if r["payment"] == "Refunded"])), "pending": round(total([r for r in cur if r["payment"] == "Pending"])),
+        "sources": [{"label": k, "value": round(v)} for k, v in sorted(by_source.items(), key=lambda x: -x[1])],
+        "attributedRevenue": round(total(attributed)), "attributedOrders": len(attributed),
+        "series": [{"date": d.isoformat(), "label": f"{d.strftime('%b')} {d.day}", "value": round(by_day.get(d.isoformat(), 0))} for d in w.day_list()],
+        "samples": w.one("SELECT COUNT(*) FROM orders WHERE is_sample = 1"), "recorded": w.one("SELECT COUNT(*) FROM orders WHERE is_sample = 0"),
+    }
+
+
 def webinars(w):
     db = w.db
     reg_cur, reg_prev = w.both("SELECT COUNT(*) FROM webinar_registrants WHERE status IN ('registered', 'attended', 'no_show') AND registered_at >= {lo} AND registered_at < {hi}")
@@ -293,7 +320,7 @@ def insights(r):
 def report(db, days):
     w = Window(db, days)
     out = {"days": days, "generatedAt": w.end, "from": day_label(w.start).split(",")[0], "to": "today",
-           "leads": leads(w), "subscription": subscription(w), "campaigns": campaigns(w), "workflows": workflows(w), "inbox": inbox(w), "webinars": webinars(w)}
+           "leads": leads(w), "subscription": subscription(w), "campaigns": campaigns(w), "workflows": workflows(w), "inbox": inbox(w), "webinars": webinars(w), "orders": orders(w)}
     out["insights"] = insights(out)
     return out
 
@@ -302,6 +329,7 @@ def csv_rows(r):
     """A flat list of (section, metric, this period, previous period) for export."""
     def d(section, name, x, fmt=lambda v: v):
         return (section, name, "" if x["value"] is None else fmt(x["value"]), "" if x["previous"] is None else fmt(x["previous"]))
+    O = r["orders"]
     L, S, C, W, I, V = r["leads"], r["subscription"], r["campaigns"], r["workflows"], r["inbox"], r["webinars"]
     cents = lambda v: round(v / 100, 2)   # noqa: E731
     return [
@@ -315,5 +343,7 @@ def csv_rows(r):
         ("Workflows", "Retries", W["retries"], ""), d("Workflows", "Agent tasks", W["tasks"]["total"]), d("Workflows", "Hours saved (estimate)", W["hoursSaved"]),
         ("Approvals", "Requested", W["approvals"]["requested"], ""), ("Approvals", "Approved", W["approvals"]["approved"], ""), ("Approvals", "Rejected", W["approvals"]["rejected"], ""),
         d("Inbox", "New conversations", I["conversations"]), d("Inbox", "Resolved", I["resolved"]), d("Inbox", "First reply (minutes)", I["firstResponseMin"]),
+        d("Orders", "Paid revenue ($)", O["revenue"]), d("Orders", "Orders", O["orders"]), ("Orders", "Revenue from campaigns ($)", O["attributedRevenue"], ""),
+        ("Orders", "Refunded ($)", O["refunded"], ""), ("Orders", "Pending payment ($)", O["pending"], ""),
         d("Webinars", "Registrations", V["registrations"]), d("Webinars", "Attendance rate (%)", V["attendanceRate"]),
     ]

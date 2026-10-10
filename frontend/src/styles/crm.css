@@ -62,3 +62,9 @@
 .crm-task:first-of-type{border-top:0}
 .crm-task span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:650;color:var(--ink)}
 @media(max-width:700px){.crm-grid{grid-template-columns:1fr}.crm-table .hide-sm{display:none}}
+
+/* saved notes on a contact */
+.crm-notes{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.crm-note{background:#fffaf0;border:1px solid #f1deb0;border-radius:10px;padding:9px 11px}
+.crm-note p{margin:0;font-size:11px;line-height:1.55;color:#4b4228;white-space:pre-wrap;overflow-wrap:anywhere}
+.crm-note small{display:flex;justify-content:space-between;align-items:center;font-size:9.5px;color:#a3834a;margin-top:5px}

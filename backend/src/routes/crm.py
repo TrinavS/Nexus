@@ -2,7 +2,7 @@ import re
 
 from flask import Blueprint, abort, current_app, request
 
-from .. import audit, billing, crm, events, inbox, marketing
+from .. import audit, billing, crm, events, inbox, marketing, orders as order_store
 from ..db import get_db
 from ..timefmt import ago, day_label, now_iso
 
@@ -140,6 +140,10 @@ def get_contact(contact_id):
                         "when": day_label(a["created_at"]), "ago": ago(a["created_at"])} for a in acts],
         "tasks": [{"id": t["id"], "name": t["name"], "status": t["status"], "started": day_label(t["started_at"])} for t in tasks],
         "conversations": inbox.conversations_for_contact(db, contact_id),
+        "orders": order_store.orders_of_contact(db, contact_id),
+        # Notes get their own list, so they stay findable however much else happens on the timeline.
+        "notes": [{"id": n["id"], "body": n["summary"], "author": n["author"], "when": day_label(n["created_at"]), "ago": ago(n["created_at"])}
+                  for n in db.execute("SELECT * FROM crm_activities WHERE contact_id = ? AND kind = 'note' ORDER BY created_at DESC, id DESC LIMIT 200", (contact_id,))],
     }
 
 
@@ -191,6 +195,17 @@ def add_note(contact_id):
     db.execute("UPDATE contacts SET updated_at = ? WHERE id = ?", (now_iso(), contact_id))
     db.commit()
     return get_contact(contact_id), 201
+
+
+@crm_bp.delete("/contacts/<int:contact_id>/notes/<int:note_id>")
+def delete_note(contact_id, note_id):
+    row = _get(contact_id)
+    db = get_db()
+    if not db.execute("DELETE FROM crm_activities WHERE id = ? AND contact_id = ? AND kind = 'note'", (note_id, contact_id)).rowcount:
+        abort(404, "Note not found")
+    db.commit()
+    _record(db, "Note deleted", f"{row['name']} · {row['company']}", "A note was removed from the contact")
+    return get_contact(contact_id)
 
 
 @crm_bp.delete("/sample")

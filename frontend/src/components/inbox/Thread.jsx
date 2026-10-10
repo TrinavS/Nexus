@@ -7,7 +7,7 @@ import { STATUS_LABEL } from './inboxFormat'
 
 const changed = () => window.dispatchEvent(new Event('nexus:changed'))
 
-export default function Thread({ c, onStatus }) {
+export default function Thread({ c, onStatus, emailTransport }) {
   const toast = useToast()
   const [mode, setMode] = useState('reply')
   const [text, setText] = useState('')
@@ -41,7 +41,7 @@ export default function Thread({ c, onStatus }) {
       await api(`/api/inbox/conversations/${c.id}/${path}`, { method: 'POST', body: JSON.stringify(body) })
       setText('')
       setFromAi(null)
-      toast(mode === 'note' ? 'Note added. Only your team can see it.' : 'Reply sent (simulated).')
+      toast(mode === 'note' ? 'Note added. Only your team can see it.' : c.channel === 'email' ? 'Email accepted by SMTP.' : 'Reply sent (simulated).')
       changed()
     } catch (e) {
       toast(e.message)
@@ -51,6 +51,7 @@ export default function Thread({ c, onStatus }) {
   }
 
   const resolved = c.status === 'resolved'
+  const paused = c.channel === 'whatsapp' || c.channel === 'messenger'
   return (
     <section className="ib-thread card">
       <header className="ib-thread-head">
@@ -100,6 +101,8 @@ export default function Thread({ c, onStatus }) {
         </div>
         {resolved && mode === 'reply' ? (
           <div className="ib-resolved">This conversation is resolved. Reopen it to reply.</div>
+        ) : paused && mode === 'reply' ? (
+          <div className="ib-resolved">{c.channel === 'whatsapp' ? 'WhatsApp' : 'Facebook Messenger'} is paused. Replies are disabled.</div>
         ) : (
           <>
             <textarea
@@ -119,7 +122,13 @@ export default function Thread({ c, onStatus }) {
                   ? 'Private to your team'
                   : fromAi
                     ? `Draft by ${fromAi}. Check it before sending.`
-                    : 'Sending is simulated. Nothing leaves Nexus.'}
+                    : c.channel === 'email'
+                      ? emailTransport?.configured
+                        ? 'Email replies are submitted through SMTP.'
+                        : emailTransport?.smtpConfigured && !emailTransport?.channelEnabled
+                          ? 'Switch on the Email connector to send replies.'
+                          : 'Configure SMTP in the backend to send email replies.'
+                      : 'Sending is simulated. Nothing leaves Nexus.'}
               </span>
               <span className="ib-grow" />
               {mode === 'reply' ? (

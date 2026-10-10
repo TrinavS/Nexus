@@ -22,6 +22,9 @@ CATALOG = {
         "company": ["Company", ""], "status": ["Status", "registered"], "contact_id": ["CRM contact id", ""]}},
     "invoice.created": {"label": "An invoice is issued", "module": "Billing", "fields": {
         "number": ["Invoice number", "INV-3001"], "customer": ["Customer", "Northstar Studio"], "amount": ["Amount", 750], "contact_id": ["CRM contact id", ""]}},
+    "order.placed": {"label": "An order is placed", "module": "Orders", "fields": {
+        "number": ["Order number", "NS-2049"], "customer": ["Customer", "Taylor Brooks"], "email": ["Email", "taylor@example.com"], "total": ["Total", 96],
+        "payment": ["Payment", "Pending"], "source": ["Sales channel", "Online store"], "contact_id": ["CRM contact id", ""]}},
     "approval.decided": {"label": "An approval is decided", "module": "Approvals", "fields": {
         "approval_id": ["Approval id", "APR-1050"], "status": ["Decision", "approved"], "agent": ["Requested by", "Sales Agent"],
         "description": ["What it was for", "Send emails"], "decided_by": ["Decided by", "Sarah Chen"]}},

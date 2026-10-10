@@ -18,7 +18,7 @@ import threading
 
 from flask import current_app
 
-from . import audit, billing, connectors, crm, events, inbox_ai
+from . import audit, billing, connectors, crm, email_transport, events, inbox_ai
 from .db import connect
 from .timefmt import ago, day_label, now_iso
 
@@ -83,9 +83,19 @@ def _add_message(db, conv_id, direction, author, body, ai_drafted=0):
 
 
 def _channel_check(db, channel):
+    paused = current_app.config.get("INBOX_PAUSED_CHANNELS", {"whatsapp", "messenger"})
+    if channel in paused:
+        label = {"whatsapp": "WhatsApp", "messenger": "Facebook Messenger"}.get(channel, CHANNELS[channel])
+        raise InboxError(f"{label} integration is paused.", 409)
     need = connectors.CHANNEL_REQUIRES[channel]
     if connectors.is_off(db, need):
         raise InboxError(connectors.off_message(need), 409)
+
+
+def channel_paused(db, channel):
+    """Whether the channel is paused by policy or switched off in Integrations."""
+    paused = current_app.config.get("INBOX_PAUSED_CHANNELS", {"whatsapp", "messenger"})
+    return channel in paused or connectors.is_off(db, connectors.CHANNEL_REQUIRES[channel])
 
 
 def team(db, user):
@@ -289,8 +299,15 @@ def reply(db, conv, body, user, ai_drafted=False):
     if conv["status"] == "resolved":
         raise InboxError("This conversation is resolved. Reopen it to reply.", 409)
     _channel_check(db, conv["channel"])
+    delivery = "simulated send"
     if conv["channel"] == "email":
         billing.enforce(db, "emails")
+        try:
+            email_transport.send(current_app.config, conv["handle"], "Re: " + (conv["subject"] or "Your message"), body)
+        except (email_transport.SMTPConfigurationError, email_transport.SMTPDeliveryError) as exc:
+            audit.log(db, user, "Inbox", "Email reply failed", f"{conv['customer_name']} · Email", "Failed", str(exc), "mail", None, "action")
+            raise InboxError(str(exc), 503) from None
+        delivery = "accepted by SMTP"
     now = now_iso()
     _add_message(db, conv["id"], "outbound", user, body, 1 if ai_drafted else 0)
     db.execute("UPDATE conversations SET status = 'pending', unread = 0, last_message_at = ?, updated_at = ?, "
@@ -301,7 +318,7 @@ def reply(db, conv, body, user, ai_drafted=False):
         crm.touch_contacted(db, conv["contact_id"])
         crm.log_activity(db, conv["contact_id"], "email", f"Replied on {CHANNELS[conv['channel']]}: “{inbox_ai._snippet(body, 100)}”", author=user)
     audit.log(db, user, "Inbox", "Reply sent", f"{conv['customer_name']} · {CHANNELS[conv['channel']]}", "Success",
-              ("AI-drafted, edited and sent by a person" if ai_drafted else "Written by a person") + " · simulated send", "mail", None, "action")
+              ("AI-drafted, edited and sent by a person" if ai_drafted else "Written by a person") + f" · {delivery}", "mail", None, "action")
 
 
 def add_note(db, conv, body, user):

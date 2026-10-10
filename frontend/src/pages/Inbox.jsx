@@ -67,7 +67,7 @@ export default function Inbox() {
       <PageHeading
         eyebrow="MANAGE"
         title="Inbox"
-        desc="Every customer conversation from email, WhatsApp, website chat and social messaging in one place. Messages are matched to your CRM, triaged by AI, and answered by your team."
+        desc="Customer conversations are matched to your CRM and triaged by AI. Email replies use SMTP when configured; WhatsApp and Facebook Messenger are paused."
       >
         <button className="btn" onClick={() => setConnecting(true)}>
           <Icon name="plug" /> Connect channels
@@ -105,7 +105,7 @@ export default function Inbox() {
               <option value="">All channels{meta ? ` (${meta.open})` : ''}</option>
               {meta?.channels.map((ch) => (
                 <option key={ch.id} value={ch.id}>
-                  {ch.label} ({meta.byChannel[ch.id]})
+                  {ch.label}{ch.paused ? ' · paused' : ''} ({meta.byChannel[ch.id]})
                 </option>
               ))}
             </select>
@@ -165,7 +165,7 @@ export default function Inbox() {
                 <button className="btn small quiet ib-back" onClick={() => open(null)}>
                   <Icon name="arrow" /> Back to list
                 </button>
-                <Thread key={c.id} c={c} onStatus={setStatus} />
+                <Thread key={c.id} c={c} onStatus={setStatus} emailTransport={meta?.emailTransport} />
               </div>
               {meta ? <Details key={c.id} c={c} meta={meta} onOpen={open} /> : null}
             </>

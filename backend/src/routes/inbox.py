@@ -3,7 +3,7 @@ import secrets
 
 from flask import Blueprint, abort, current_app, request
 
-from .. import billing, inbox, inbox_ai
+from .. import billing, email_transport, inbox, inbox_ai
 from ..db import get_db
 from .webinars import _rate_limit
 
@@ -39,6 +39,16 @@ def _token(db):
     return db.execute("SELECT value FROM meta WHERE key = 'inbox_webhook_token'").fetchone()[0]
 
 
+def _email_status(db):
+    state = email_transport.status(current_app.config)
+    state["smtpConfigured"] = state["configured"]
+    state["channelEnabled"] = not inbox.channel_paused(db, "email")
+    if not state["channelEnabled"]:
+        state["configured"] = False
+        state["message"] += " The Email connector is switched off; turn it on in Integrations before sending."
+    return state
+
+
 def _incoming(b, user, db):
     conv_id, created, how = _run(inbox.receive, db, str(b.get("channel") or ""), str(b.get("from") or ""), str(b.get("name") or ""), str(b.get("message") or ""),
                                  str(b.get("subject") or ""), str(b.get("email") or ""), str(b.get("phone") or ""), str(b.get("company") or ""), user, current_app._get_current_object())
@@ -64,11 +74,12 @@ def summary():
         "resolved": one("SELECT COUNT(*) FROM conversations WHERE status = 'resolved'"),
         "byChannel": {c: one(f"SELECT COUNT(*) FROM conversations WHERE {live} AND channel = ?", c) for c in inbox.CHANNELS},
         "avgFirstResponseMin": round(sum(times) / len(times)) if times else None,
-        "channels": [{"id": k, "label": v} for k, v in inbox.CHANNELS.items()],
+        "channels": [{"id": k, "label": v, "paused": inbox.channel_paused(db, k)} for k, v in inbox.CHANNELS.items()],
         "intents": [{"id": k, "label": v} for k, v in inbox_ai.INTENTS.items()],
         "team": inbox.team(db, user),
         "me": user,
         "simulated": current_app.config.get("INBOX_SIMULATE", True),
+        "emailTransport": _email_status(db),
     }
 
 
@@ -197,9 +208,12 @@ def simulate():
 def setup():
     db = get_db()
     base = current_app.config["PUBLIC_URL"].rstrip("/")
+    available = [key for key in inbox.CHANNELS if not inbox.channel_paused(db, key)]
     return {
         "webhookUrl": f"{base}/api/public/inbox/{_token(db)}/messages",
-        "fields": [{"name": "channel", "note": "email, whatsapp, webchat, instagram or messenger", "required": True},
+        "emailTransport": _email_status(db),
+        "pausedChannels": [key for key in inbox.CHANNELS if inbox.channel_paused(db, key)],
+        "fields": [{"name": "channel", "note": ", ".join(available) + " (paused channels are rejected)", "required": True},
                    {"name": "from", "note": "the sender's email address, phone number, handle or visitor id", "required": True},
                    {"name": "message", "note": "the text, up to 4,000 characters", "required": True},
                    {"name": "name", "note": "the sender's name", "required": False}, {"name": "subject", "note": "email subject", "required": False},

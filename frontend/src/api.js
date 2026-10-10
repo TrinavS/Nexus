@@ -6,6 +6,10 @@ export async function api(path, options = {}) {
     ...options,
   })
   const body = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(body.error || `Request failed (${res.status})`)
+  if (!res.ok) {
+    const err = new Error(body.error || `Request failed (${res.status})`)
+    err.body = body   // callers can read extra detail, such as the current version sent with a 409
+    throw err
+  }
   return body
 }

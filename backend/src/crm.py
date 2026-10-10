@@ -78,6 +78,16 @@ def record_stage(db, contact_id, from_stage, to_stage, by=""):
     db.commit()
 
 
+def set_stage(db, contact_id, from_stage, to_stage, author, why=""):
+    """Move a contact to a stage everywhere it needs recording: the row, the history, the timeline and the workflow event."""
+    db.execute("UPDATE contacts SET stage = ?, updated_at = ? WHERE id = ?", (to_stage, now_iso(), contact_id))
+    db.commit()
+    record_stage(db, contact_id, from_stage, to_stage, author)
+    log_activity(db, contact_id, "stage", f"Stage: {from_stage} → {to_stage}" + (f" ({why})" if why else ""), author=author)
+    r = db.execute("SELECT * FROM contacts WHERE id = ?", (contact_id,)).fetchone()
+    events.emit(db, "contact.stage_changed", {"contact_id": contact_id, "name": r["name"], "company": r["company"], "email": r["email"], "from_stage": from_stage, "stage": to_stage, "owner": r["owner"]})
+
+
 def announce_created(db, contact_id):
     """Tell the workflow engine a contact now exists."""
     r = db.execute("SELECT * FROM contacts WHERE id = ?", (contact_id,)).fetchone()
