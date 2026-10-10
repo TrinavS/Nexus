@@ -220,6 +220,23 @@ def backfill_workflows(db):
     )
 
 
+CHANNEL_INTEGRATIONS = [
+    # name, description, brand, icon, status, connected, used_by
+    ("WhatsApp", "Receive and answer WhatsApp messages in the Inbox.", "whatsapp", "mail", "Simulated channel · messages arrive through the inbox webhook", 1, "Inbox"),
+    ("Website Chat", "Chat widget messages from your website land in the Inbox.", "", "mail", "Simulated channel · messages arrive through the inbox webhook", 1, "Inbox"),
+    ("Social Messaging", "Instagram and Messenger direct messages in the Inbox.", "", "mail", "Simulated channel · messages arrive through the inbox webhook", 1, "Inbox"),
+]
+
+
+def backfill_inbox(db):
+    """Channel connectors and the inbox webhook secret, for databases created before the inbox existed."""
+    for row in CHANNEL_INTEGRATIONS:
+        if not db.execute("SELECT 1 FROM integrations WHERE name = ?", (row[0],)).fetchone():
+            db.execute("INSERT INTO integrations (name, description, brand, icon, status, connected, used_by) VALUES (?,?,?,?,?,?,?)", row)
+    db.execute("UPDATE integrations SET used_by = used_by || ', Inbox' WHERE name = 'Email' AND used_by NOT LIKE '%Inbox%'")
+    db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('inbox_webhook_token', ?)", (secrets.token_urlsafe(24),))
+
+
 def backfill_webhook_tokens(db):
     """Workflows created before webhook triggers existed get a token."""
     for r in db.execute("SELECT id FROM workflows WHERE webhook_token = ''").fetchall():

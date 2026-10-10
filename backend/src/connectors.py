@@ -27,3 +27,7 @@ def switched_off(db, tool):
 
 def off_message(name):
     return f"The {name} connector is switched off. Turn it on in Integrations, then retry."
+
+
+# Inbox channel -> the integration that carries it
+CHANNEL_REQUIRES = {"email": "Email", "whatsapp": "WhatsApp", "webchat": "Website Chat", "instagram": "Social Messaging", "messenger": "Social Messaging"}

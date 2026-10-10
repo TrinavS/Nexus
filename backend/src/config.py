@@ -45,6 +45,10 @@ class Config:
     WEBINAR_SIMULATE = os.getenv("WEBINAR_SIMULATE", "1") == "1"   # test clock + simulated attendance; off in production
     PUBLIC_RATE_LIMIT_PER_MIN = int(os.getenv("PUBLIC_RATE_LIMIT_PER_MIN", "20"))
 
+    # Omnichannel inbox: the "simulate an incoming message" control, and background AI triage of new messages
+    INBOX_SIMULATE = os.getenv("INBOX_SIMULATE", "1") == "1"
+    INBOX_AI_AUTO = os.getenv("INBOX_AI_AUTO", "1") == "1"
+
     # Task execution
     STEP_DELAY = float(os.getenv("STEP_DELAY", "0.8"))  # seconds between steps so progress is visible in the UI
     OLLAMA_TIMEOUT = int(os.getenv("OLLAMA_TIMEOUT", "120"))

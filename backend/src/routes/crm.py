@@ -2,7 +2,7 @@ import re
 
 from flask import Blueprint, abort, current_app, request
 
-from .. import audit, billing, crm, marketing
+from .. import audit, billing, crm, inbox, marketing
 from ..db import get_db
 from ..timefmt import ago, day_label, now_iso
 
@@ -137,6 +137,7 @@ def get_contact(contact_id):
         "activities": [{"id": a["id"], "kind": a["kind"], "summary": a["summary"], "taskId": a["task_id"], "author": a["author"],
                         "when": day_label(a["created_at"]), "ago": ago(a["created_at"])} for a in acts],
         "tasks": [{"id": t["id"], "name": t["name"], "status": t["status"], "started": day_label(t["started_at"])} for t in tasks],
+        "conversations": inbox.conversations_for_contact(db, contact_id),
     }
 
 

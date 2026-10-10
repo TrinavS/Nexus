@@ -233,6 +233,43 @@ CREATE TABLE IF NOT EXISTS webinar_emails (
 );
 CREATE INDEX IF NOT EXISTS idx_webinar_emails ON webinar_emails(webinar_id, registrant_id, kind);
 
+CREATE TABLE IF NOT EXISTS conversations (
+    id           INTEGER PRIMARY KEY,
+    channel      TEXT NOT NULL,                        -- email | whatsapp | webchat | instagram | messenger
+    handle       TEXT NOT NULL,                        -- who they are on that channel: email, phone, @name or visitor id (normalised)
+    subject      TEXT NOT NULL DEFAULT '',
+    contact_id   INTEGER REFERENCES contacts(id) ON DELETE SET NULL,
+    customer_name TEXT NOT NULL,
+    status       TEXT NOT NULL DEFAULT 'open',         -- open | pending (waiting on the customer) | resolved
+    priority     TEXT NOT NULL DEFAULT 'normal',       -- low | normal | high | urgent
+    intent       TEXT NOT NULL DEFAULT 'general',
+    sentiment    TEXT NOT NULL DEFAULT 'neutral',      -- positive | neutral | negative
+    tags_json    TEXT NOT NULL DEFAULT '[]',
+    assignee     TEXT NOT NULL DEFAULT '',
+    summary      TEXT NOT NULL DEFAULT '',
+    analysed_by  TEXT NOT NULL DEFAULT '',             -- the model name, or 'built-in rules'
+    locked_json  TEXT NOT NULL DEFAULT '[]',           -- fields a person set by hand (priority, intent, tags): automatic triage leaves them alone
+    unread       INTEGER NOT NULL DEFAULT 0,
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL,
+    last_message_at TEXT NOT NULL,
+    first_response_at TEXT,
+    resolved_at  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_conv_handle ON conversations(channel, handle);
+CREATE INDEX IF NOT EXISTS idx_conv_contact ON conversations(contact_id);
+
+CREATE TABLE IF NOT EXISTS conversation_messages (
+    id           INTEGER PRIMARY KEY,
+    conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    direction    TEXT NOT NULL,                        -- inbound | outbound | note (internal, never sent)
+    author       TEXT NOT NULL,
+    body         TEXT NOT NULL,
+    ai_drafted   INTEGER NOT NULL DEFAULT 0,           -- an outbound reply that started as an AI draft
+    created_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_conv_msgs ON conversation_messages(conversation_id, id);
+
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -328,7 +365,7 @@ def close_db(_exc=None):
 def init_db(app):
     """Create tables and seed demo data on first run."""
     from .billing import ensure_subscription
-    from .seed import backfill_crm, backfill_knowledge, backfill_webhook_tokens, backfill_workflows, seed_if_empty
+    from .seed import backfill_crm, backfill_inbox, backfill_knowledge, backfill_webhook_tokens, backfill_workflows, seed_if_empty
 
     path = Path(app.config["DATABASE_PATH"])
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -344,4 +381,5 @@ def init_db(app):
         ensure_subscription(db)
         backfill_workflows(db)
         backfill_webhook_tokens(db)
+        backfill_inbox(db)
         db.commit()

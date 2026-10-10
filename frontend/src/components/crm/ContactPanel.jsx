@@ -208,6 +208,21 @@ export default function ContactPanel({ id, stages, onClose }) {
                 </div>
               </section>
 
+              {c.conversations?.length ? (
+                <section>
+                  <h3>CONVERSATIONS</h3>
+                  {c.conversations.map((v) => (
+                    <div className="crm-task" key={v.id} onClick={() => navigate('/inbox?c=' + v.id)}>
+                      <span>
+                        {v.channelLabel} · {v.intentLabel}
+                        <span className="crm-sub" style={{ display: 'block' }}>{v.preview} · {v.lastActivity}</span>
+                      </span>
+                      <Badge status={v.status === 'pending' ? 'Pending' : v.status === 'resolved' ? 'Completed' : 'In Progress'} />
+                    </div>
+                  ))}
+                </section>
+              ) : null}
+
               {c.tasks.length ? (
                 <section>
                   <h3>RELATED TASKS &amp; WORKFLOW RUNS</h3>

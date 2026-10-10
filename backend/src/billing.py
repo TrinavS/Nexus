@@ -327,7 +327,9 @@ def usage(db):
         "workflows": db.execute("SELECT COUNT(*) FROM workflows").fetchone()[0],
         "contacts": db.execute("SELECT COUNT(*) FROM contacts").fetchone()[0],
         "emails": (db.execute("SELECT COUNT(*) FROM marketing_messages WHERE sent_at >= ?", (s["period_start"],)).fetchone()[0]
-                   + db.execute("SELECT COUNT(*) FROM webinar_emails WHERE sent_at >= ?", (s["period_start"],)).fetchone()[0]),
+                   + db.execute("SELECT COUNT(*) FROM webinar_emails WHERE sent_at >= ?", (s["period_start"],)).fetchone()[0]
+                   + db.execute("SELECT COUNT(*) FROM conversation_messages m JOIN conversations c ON c.id = m.conversation_id "
+                                "WHERE m.direction = 'outbound' AND c.channel = 'email' AND m.created_at >= ?", (s["period_start"],)).fetchone()[0]),
         "webinars": db.execute("SELECT COUNT(*) FROM webinars WHERE created_at >= ?", (s["period_start"],)).fetchone()[0],
     }
     return {k: {"used": used[k], "limit": limits[k]} for k in used}

@@ -9,6 +9,7 @@ import Approvals from './pages/Approvals'
 import Activity from './pages/Activity'
 import Integrations from './pages/Integrations'
 import Knowledge from './pages/Knowledge'
+import Inbox from './pages/Inbox'
 import Crm from './pages/Crm'
 import Billing from './pages/Billing'
 import Marketing from './pages/Marketing'
@@ -31,6 +32,7 @@ export default function App() {
         <Route path="/workflows" element={<Workflows />} />
         <Route path="/tasks" element={<Tasks />} />
         <Route path="/approvals" element={<Approvals />} />
+        <Route path="/inbox" element={<Inbox />} />
         <Route path="/crm" element={<Crm />} />
         <Route path="/marketing" element={<Marketing />} />
         <Route path="/marketing/:id" element={<CampaignDetail />} />
