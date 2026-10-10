@@ -21,8 +21,6 @@ export const initialsOf = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2
 export const EXAMPLES = [
   { label: 'Pricing question (new lead)', channel: 'email', from: 'jordan@brightpath.example', name: 'Jordan Reyes', company: 'BrightPath', subject: 'Pricing for a team of 25',
     message: 'Hi, we are looking at Nexus for our team of 25. What does pricing look like, and could we get a demo next week?' },
-  { label: 'Double charge (refund)', channel: 'whatsapp', from: '+1 415 555 0188', name: 'Casey Lin', company: '',
-    subject: '', message: 'I was charged twice for my invoice this month. Please refund the duplicate payment, this is really frustrating.' },
   { label: 'Site is down (urgent)', channel: 'webchat', from: 'visitor-4821', name: 'Website visitor', company: '', subject: '',
     message: 'Our dashboard is down and we cannot log in. This is urgent, please help ASAP.' },
   { label: 'Nice feedback', channel: 'instagram', from: '@happy.customer', name: 'Happy Customer', company: '', subject: '',

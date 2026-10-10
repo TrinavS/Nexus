@@ -86,14 +86,23 @@ def _audit(db, task_id, actor, agent, action, target, result, detail, icon="chec
     audit.log(db, actor, agent, action, target, result, detail, icon, task_id, category)
 
 
-def _fail(db, task_id, message):
+def _fail(db, task_id, message, failure=None):
     task = _task(db, task_id)
     agent = _agent_of(task)
     now = now_iso()
+    if failure is None:
+        live = db.execute("SELECT name, attempt FROM task_steps WHERE task_id = ? AND state = 'live' AND plan_index IS NOT NULL ORDER BY id DESC LIMIT 1", (task_id,)).fetchone()
+        if live:
+            failure = (live["name"], live["attempt"])
     db.execute("UPDATE task_steps SET state = 'failed', at = ?, finished_at = ? WHERE task_id = ? AND state = 'live'", (now, now, task_id))
     _status(db, task_id, "Failed")
     _say(db, task_id, f"**I couldn’t finish this task.**\n{message}")
-    _audit(db, task_id, agent, agent, "Task failed", task["name"], "Failed", message, "file")
+    if failure:
+        _audit(db, task_id, agent, agent, "Task step failed", failure[0], "Failed",
+               f"Attempt {failure[1]} · initiated by {task['created_by']} · {message}", "file", "action")
+    else:
+        _audit(db, task_id, agent, agent, "Task failed", task["name"], "Failed",
+               f"Initiated by {task['created_by']} · {message}", "file")
 
 
 def _save_ctx(db, task_id, ctx):
@@ -165,24 +174,30 @@ def _execute(db, app, task_id, start):
             continue
 
         if s["tool"] not in allowed:
-            return _fail(db, task_id, f"{agent} is not allowed to use {s['tool']}.")
+            row = db.execute("SELECT id, attempt FROM task_steps WHERE task_id = ? AND plan_index = ? ORDER BY id DESC LIMIT 1", (task_id, i)).fetchone()
+            message = f"{agent} is not allowed to use {s['tool']}."
+            now = now_iso()
+            db.execute("UPDATE task_steps SET state = 'failed', detail = ?, at = ?, finished_at = ? WHERE id = ?",
+                       (message, now, now, row["id"]))
+            db.commit()
+            return _fail(db, task_id, message, (s["name"], row["attempt"]))
 
         off = connectors.switched_off(db, s["tool"])
         if off:  # don't ask a manager to approve something that can't run
             reason = connectors.off_message(off)
             now = now_iso()
-            db.execute("UPDATE task_steps SET state = 'failed', detail = ?, at = ?, finished_at = ?, retry_safe = 1 "
-                       "WHERE id = (SELECT id FROM task_steps WHERE task_id = ? AND plan_index = ? ORDER BY id DESC LIMIT 1)",
-                       (reason, now, now, task_id, i))
+            row = db.execute("SELECT id, attempt FROM task_steps WHERE task_id = ? AND plan_index = ? ORDER BY id DESC LIMIT 1", (task_id, i)).fetchone()
+            db.execute("UPDATE task_steps SET state = 'failed', detail = ?, at = ?, finished_at = ?, retry_safe = 1 WHERE id = ?",
+                       (reason, now, now, row["id"]))
             db.commit()
-            return _fail(db, task_id, f"“{s['name']}” can't run. {reason}")
+            return _fail(db, task_id, f"“{s['name']}” can't run. {reason}", (s["name"], row["attempt"]))
 
         if i not in ctx["approved"]:
             decision = check(s["tool"], s["args"], ctx, settings.policy(db))
             if decision:
                 return _request_approval(db, task, i, s, decision, ctx)
 
-        row = db.execute("SELECT id FROM task_steps WHERE task_id = ? AND plan_index = ? ORDER BY id DESC LIMIT 1", (task_id, i)).fetchone()
+        row = db.execute("SELECT id, attempt FROM task_steps WHERE task_id = ? AND plan_index = ? ORDER BY id DESC LIMIT 1", (task_id, i)).fetchone()
         started = now_iso()
         db.execute("UPDATE task_steps SET state = 'live', started_at = ?, at = ?, retry_safe = 0 WHERE id = ?", (started, started, row["id"]))
         db.commit()
@@ -197,11 +212,13 @@ def _execute(db, app, task_id, start):
             db.execute("UPDATE task_steps SET state = 'failed', detail = ?, at = ?, finished_at = ?, retry_safe = ? WHERE id = ?",
                        (message, finished, finished, int(s["tool"] in SAFE_RETRY_TOOLS), row["id"]))
             _save_ctx(db, task_id, ctx)
-            return _fail(db, task_id, f"“{s['name']}” failed: {message}")
+            return _fail(db, task_id, f"“{s['name']}” failed: {message}", (s["name"], row["attempt"]))
 
         finished = now_iso()
         db.execute("UPDATE task_steps SET state = 'done', detail = ?, at = ?, finished_at = ? WHERE id = ?", (result, finished, finished, row["id"]))
-        _audit(db, task_id, agent, agent, s["name"], task["name"], "Success", result, _tool(s["tool"]).icon, audit.tool_category(s["tool"]))
+        _audit(db, task_id, agent, agent, s["name"], task["name"], "Success",
+               f"Attempt {row['attempt']} · initiated by {task['created_by']} · {result}",
+               _tool(s["tool"]).icon, audit.tool_category(s["tool"]))
 
         # A condition step can skip the next N steps; the skip is remembered so a resumed run honours it.
         for j in range(i + 1, min(i + 1 + ctx.pop("skip_next", 0), len(steps))):

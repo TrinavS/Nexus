@@ -82,7 +82,9 @@ CREATE TABLE IF NOT EXISTS audit_log (
     detail  TEXT NOT NULL DEFAULT '',
     icon    TEXT NOT NULL DEFAULT 'check',
     task_id TEXT,                              -- deliberately no FK: the trail must outlive the task
-    category TEXT NOT NULL DEFAULT 'system'    -- approval | data | action | system
+    category TEXT NOT NULL DEFAULT 'system',   -- approval | data | action | system
+    previous_hash TEXT NOT NULL DEFAULT '',
+    event_hash TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit_log(ts);
 CREATE INDEX IF NOT EXISTS idx_audit_task ON audit_log(task_id);
@@ -92,6 +94,11 @@ CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit_log
 BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit_log
 BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS audit_validate_insert BEFORE INSERT ON audit_log
+WHEN NEW.event_hash = '' OR length(NEW.event_hash) != 64
+  OR NEW.previous_hash != COALESCE((SELECT event_hash FROM audit_log ORDER BY id DESC LIMIT 1), '')
+  OR NEW.id != COALESCE((SELECT MAX(id) + 1 FROM audit_log), 1)
+BEGIN SELECT RAISE(ABORT, 'audit_log insert must extend the event hash chain'); END;
 
 CREATE TABLE IF NOT EXISTS integrations (
     id          INTEGER PRIMARY KEY,
@@ -517,6 +524,8 @@ CREATE TABLE IF NOT EXISTS order_notifications (     -- updates sent to customer
 MIGRATIONS = [
     ("audit_log", "task_id", "TEXT"),
     ("audit_log", "category", "TEXT NOT NULL DEFAULT 'system'"),
+    ("audit_log", "previous_hash", "TEXT NOT NULL DEFAULT ''"),
+    ("audit_log", "event_hash", "TEXT NOT NULL DEFAULT ''"),
     ("knowledge_sources", "content", "TEXT NOT NULL DEFAULT ''"),
     ("tasks", "workflow_id", "TEXT"),
     ("integrations", "used_by", "TEXT NOT NULL DEFAULT ''"),
@@ -544,10 +553,29 @@ MIGRATIONS = [
 
 
 def migrate(db):
+    audit_columns = [r["name"] for r in db.execute("PRAGMA table_info(audit_log)")]
+    backfill_audit_hashes = bool(audit_columns) and "event_hash" not in audit_columns
     for table, column, definition in MIGRATIONS:
         cols = [r["name"] for r in db.execute(f"PRAGMA table_info({table})")]
         if cols and column not in cols:  # empty `cols` means a fresh database; SCHEMA will create it
             db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+    if backfill_audit_hashes:
+        from .audit import event_hash
+
+        # Existing rows are immutable after migration. Temporarily remove only the update guard
+        # while assigning their first chain, then restore it even if a row cannot be migrated.
+        db.execute("DROP TRIGGER IF EXISTS audit_no_update")
+        try:
+            previous = ""
+            rows = db.execute("SELECT * FROM audit_log ORDER BY id").fetchall()
+            for row in rows:
+                digest = event_hash(row, previous)
+                db.execute("UPDATE audit_log SET previous_hash = ?, event_hash = ? WHERE id = ?",
+                           (previous, digest, row["id"]))
+                previous = digest
+        finally:
+            db.execute("CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit_log "
+                       "BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END")
 
 
 def connect(path):
