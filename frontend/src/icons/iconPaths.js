@@ -23,6 +23,7 @@ export const iconPaths = {
       chart:'<path d="M4 19V5m0 14h17M8 15l3-4 3 2 5-7"/>',
       dollar:'<path d="M12 2v20m5-16H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
       file:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8m-8 4h8"/>',
+      inventory:'<path d="m3 7 9-4 9 4-9 4-9-4Z"/><path d="M3 7v10l9 4 9-4V7M12 11v10"/><path d="m7.5 5 9 4"/>',
       close:'<path d="m18 6-12 12M6 6l12 12"/>',
       send:'<path d="m22 2-7 20-4-9-9-4 20-7ZM22 2 11 13"/>',
       bolt:'<path d="m13 2-3 9h7l-6 11 2-9H6l7-11Z"/>',

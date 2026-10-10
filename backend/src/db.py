@@ -457,6 +457,100 @@ CREATE TABLE IF NOT EXISTS workflows (
     next_run_at TEXT
 );
 
+CREATE TABLE IF NOT EXISTS products (
+    id       INTEGER PRIMARY KEY,
+    sku      TEXT NOT NULL UNIQUE,
+    name     TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT '',
+    price    REAL NOT NULL DEFAULT 0,
+    stock    INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS inventory_locations (
+    id          INTEGER PRIMARY KEY,
+    code        TEXT NOT NULL UNIQUE,
+    name        TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    address     TEXT NOT NULL DEFAULT '',
+    active      INTEGER NOT NULL DEFAULT 1,
+    created_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS inventory_balances (
+    product_id   INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    location_id  INTEGER NOT NULL REFERENCES inventory_locations(id) ON DELETE CASCADE,
+    quantity     INTEGER NOT NULL DEFAULT 0 CHECK (quantity >= 0),
+    reorder_point INTEGER NOT NULL DEFAULT 0 CHECK (reorder_point >= 0),
+    updated_at   TEXT NOT NULL,
+    PRIMARY KEY (product_id, location_id)
+);
+CREATE INDEX IF NOT EXISTS idx_inventory_balances_location ON inventory_balances(location_id, quantity);
+
+CREATE TABLE IF NOT EXISTS inventory_movements (
+    id            INTEGER PRIMARY KEY,
+    sku           TEXT NOT NULL,
+    product_name  TEXT NOT NULL,
+    location_id   INTEGER NOT NULL REFERENCES inventory_locations(id),
+    location_name TEXT NOT NULL,
+    delta         INTEGER NOT NULL,
+    quantity_after INTEGER NOT NULL CHECK (quantity_after >= 0),
+    reason        TEXT NOT NULL,
+    reference     TEXT NOT NULL DEFAULT '',
+    note          TEXT NOT NULL DEFAULT '',
+    transfer_id   TEXT NOT NULL DEFAULT '',
+    actor         TEXT NOT NULL,
+    created_at    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_inventory_movements_created ON inventory_movements(created_at, id);
+CREATE INDEX IF NOT EXISTS idx_inventory_movements_sku ON inventory_movements(sku, id);
+
+CREATE TABLE IF NOT EXISTS inventory_alerts (
+    product_id   INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    location_id  INTEGER NOT NULL REFERENCES inventory_locations(id) ON DELETE CASCADE,
+    active       INTEGER NOT NULL DEFAULT 0,
+    updated_at   TEXT NOT NULL,
+    PRIMARY KEY (product_id, location_id)
+);
+
+CREATE TABLE IF NOT EXISTS orders (               -- recorded sales used by the predictive analytics demand forecast
+    id          INTEGER PRIMARY KEY,
+    number      TEXT NOT NULL UNIQUE,
+    customer    TEXT NOT NULL,
+    email       TEXT NOT NULL DEFAULT '',
+    source      TEXT NOT NULL DEFAULT 'Online store',
+    status      TEXT NOT NULL DEFAULT 'New',
+    payment     TEXT NOT NULL DEFAULT 'Pending',  -- Paid | Pending | Refunded
+    campaign_id INTEGER,
+    created_at  TEXT NOT NULL,
+    assignee    TEXT NOT NULL DEFAULT '',          -- who is fulfilling it
+    billing_synced INTEGER NOT NULL DEFAULT 0,
+    shipment_json TEXT,                            -- {carrier, tracking, stage, updated} once a label exists
+    campaign_name TEXT NOT NULL DEFAULT '',
+    is_sample   INTEGER NOT NULL DEFAULT 0,        -- the example orders the Orders page shows until you remove them
+    contact_id  INTEGER REFERENCES contacts(id) ON DELETE SET NULL   -- the CRM contact who bought
+);
+CREATE INDEX IF NOT EXISTS idx_orders_created ON orders(created_at);
+
+CREATE TABLE IF NOT EXISTS order_items (
+    id       INTEGER PRIMARY KEY,
+    order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    sku      TEXT NOT NULL,
+    qty      INTEGER NOT NULL DEFAULT 1,
+    price    REAL NOT NULL DEFAULT 0,
+    name     TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_order_items_sku ON order_items(sku);
+
+CREATE TABLE IF NOT EXISTS order_notifications (     -- updates sent to customers about their orders
+    id       INTEGER PRIMARY KEY,
+    order_number TEXT NOT NULL,
+    customer TEXT NOT NULL,
+    type     TEXT NOT NULL,
+    channel  TEXT NOT NULL DEFAULT 'Email',
+    label    TEXT NOT NULL DEFAULT '',             -- the time as the page showed it
+    status   TEXT NOT NULL DEFAULT 'Delivered',
+    created_at TEXT NOT NULL
+);
+
 """
 
 
@@ -534,6 +628,7 @@ def close_db(_exc=None):
 def init_db(app):
     """Create tables and seed demo data on first run."""
     from .billing import ensure_subscription
+    from . import inventory as inventory_store
     from .seed import backfill_crm, backfill_inbox, backfill_knowledge, backfill_webhook_tokens, backfill_workflows, seed_if_empty
 
     path = Path(app.config["DATABASE_PATH"])
@@ -559,6 +654,7 @@ def init_db(app):
         )
         backfill_knowledge(db)
         backfill_crm(db)
+        inventory_store.ensure(db, commit=False)
         ensure_subscription(db)
         backfill_workflows(db)
         backfill_webhook_tokens(db)
