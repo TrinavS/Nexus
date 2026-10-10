@@ -2,7 +2,7 @@ import re
 
 from flask import Blueprint, abort, current_app, request
 
-from .. import audit, crm
+from .. import audit, billing, crm
 from ..db import get_db
 from ..timefmt import ago, day_label, now_iso
 
@@ -104,6 +104,7 @@ def list_contacts():
 def create_contact():
     body = request.get_json(silent=True) or {}
     values = _clean(body, partial=False)
+    billing.enforce(get_db(), "contacts")
     values.setdefault("annual_price", None)
     values.setdefault("active_conversation", 0)
     values["owner"] = values.get("owner") or _user()

@@ -142,6 +142,38 @@ CREATE TABLE IF NOT EXISTS meta (
     value TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS subscription (
+    id          INTEGER PRIMARY KEY CHECK (id = 1),     -- one subscription per workspace
+    plan        TEXT NOT NULL,                          -- free | pro | business
+    interval    TEXT NOT NULL,                          -- month | year
+    status      TEXT NOT NULL,                          -- active | trialing | past_due
+    period_start TEXT NOT NULL,
+    period_end  TEXT NOT NULL,
+    trial_end   TEXT,
+    trial_used  INTEGER NOT NULL DEFAULT 0,
+    cancel_at_period_end INTEGER NOT NULL DEFAULT 0,
+    pending_plan TEXT,                                  -- a scheduled downgrade
+    pending_interval TEXT,
+    payment_method TEXT,                                -- JSON: test card brand/last4 only, never a number
+    past_due_since TEXT,
+    updated_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS invoices (
+    id          INTEGER PRIMARY KEY,
+    number      TEXT NOT NULL UNIQUE,
+    created_at  TEXT NOT NULL,
+    period_start TEXT NOT NULL,
+    period_end  TEXT NOT NULL,
+    plan        TEXT NOT NULL,
+    interval    TEXT NOT NULL,
+    lines_json  TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL,
+    status      TEXT NOT NULL,                          -- paid | failed
+    paid_at     TEXT,
+    failure_reason TEXT NOT NULL DEFAULT ''
+);
+
 CREATE TABLE IF NOT EXISTS workflows (
     id          TEXT PRIMARY KEY,
     name        TEXT NOT NULL,
@@ -197,6 +229,7 @@ def close_db(_exc=None):
 
 def init_db(app):
     """Create tables and seed demo data on first run."""
+    from .billing import ensure_subscription
     from .seed import backfill_crm, backfill_knowledge, backfill_webhook_tokens, backfill_workflows, seed_if_empty
 
     path = Path(app.config["DATABASE_PATH"])
@@ -210,6 +243,7 @@ def init_db(app):
         seed_if_empty(db, app.config["SEED_DEMO_DATA"])
         backfill_knowledge(db)
         backfill_crm(db)
+        ensure_subscription(db)
         backfill_workflows(db)
         backfill_webhook_tokens(db)
         db.commit()

@@ -10,6 +10,7 @@ import Activity from './pages/Activity'
 import Integrations from './pages/Integrations'
 import Knowledge from './pages/Knowledge'
 import Crm from './pages/Crm'
+import Billing from './pages/Billing'
 import Settings from './pages/Settings'
 import Login from './pages/Login'
 
@@ -28,6 +29,7 @@ export default function App() {
         <Route path="/knowledge" element={<Knowledge />} />
         <Route path="/activity" element={<Activity />} />
         <Route path="/integrations" element={<Integrations />} />
+        <Route path="/billing" element={<Billing />} />
         <Route path="/settings" element={<Settings />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

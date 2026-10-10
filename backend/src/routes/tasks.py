@@ -1,6 +1,6 @@
 from flask import Blueprint, abort, current_app, request
 
-from .. import audit
+from .. import audit, billing
 from ..ai.agent import start_task
 from ..db import get_db
 from ..ids import next_task_id
@@ -75,6 +75,7 @@ def create_task():
         abort(400, "Keep the task under 1,000 characters.")
 
     db = get_db()
+    billing.enforce(db, "tasks")
     task_id, now = next_task_id(db), now_iso()
     db.execute(
         "INSERT INTO tasks (id, name, agent_id, created_by, status, started_at, updated_at, request) VALUES (?,?,?,?,?,?,?,?)",

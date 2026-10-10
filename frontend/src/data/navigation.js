@@ -9,5 +9,6 @@ export const pages = [
   { id: 'knowledge', label: 'Knowledge Base', icon: 'book', path: '/knowledge' },
   { id: 'activity', label: 'Activity Logs', icon: 'activity', path: '/activity' },
   { id: 'integrations', label: 'Integrations', icon: 'plug', path: '/integrations' },
+  { id: 'billing', label: 'Billing', icon: 'dollar', path: '/billing' },
   { id: 'settings', label: 'Settings', icon: 'settings', path: '/settings' },
 ]

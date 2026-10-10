@@ -4,6 +4,7 @@ import secrets
 
 from flask import Blueprint, abort, current_app, request
 
+from .. import billing
 from ..db import get_db
 from ..timefmt import day_label, now_iso
 from ..workflows.engine import WorkflowError, start_run, validate_nodes
@@ -92,6 +93,7 @@ def create_workflow():
     if template not in TEMPLATES:
         abort(400, f"Unknown template. Choose one of: {', '.join(TEMPLATES)}.")
     name = _name(body.get("name"), TEMPLATES[template]["name"])
+    billing.enforce(get_db(), "workflows")
     wid = _insert(get_db(), name, TEMPLATES[template]["description"], template_nodes(template))
     return _serialize(_get(wid)), 201
 
@@ -138,6 +140,7 @@ def delete_workflow(workflow_id):
 @workflows_bp.post("/<workflow_id>/duplicate")
 def duplicate_workflow(workflow_id):
     row = _get(workflow_id)
+    billing.enforce(get_db(), "workflows")
     name = f"{row['name'][:72]} (copy)"
     wid = _insert(get_db(), name, row["description"], json.loads(row["nodes_json"]), row["agent"])
     return _serialize(_get(wid)), 201
@@ -147,6 +150,7 @@ def duplicate_workflow(workflow_id):
 def run_workflow(workflow_id):
     """A test run from the UI. Works for Draft workflows too."""
     row = _get(workflow_id)
+    billing.enforce(get_db(), "tasks")
     task_id = start_run(get_db(), current_app._get_current_object(), row, json.loads(row["nodes_json"]),
                         _payload(request.get_json(silent=True) or {}), current_app.config["CURRENT_USER"])
     return {"taskId": task_id}, 201
@@ -171,6 +175,7 @@ def trigger_workflow(workflow_id):
         abort(401, "Missing or invalid X-Webhook-Token.")
     if row["status"] != "Active":
         abort(409, "This workflow is a Draft. Activate it to accept triggers.")
+    billing.enforce(get_db(), "tasks")
     task_id = start_run(get_db(), current_app._get_current_object(), row, json.loads(row["nodes_json"]),
                         _payload(request.get_json(silent=True) or {}), "Webhook")
     return {"taskId": task_id}, 202

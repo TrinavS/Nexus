@@ -32,6 +32,10 @@ class Config:
     # Create demo tasks/approvals/audit events on first run (workspace config is always created)
     SEED_DEMO_DATA = os.getenv("SEED_DEMO_DATA", "0") == "1"
 
+    # Enforce plan limits (the billing tests turn this on; other tests run without limits)
+    BILLING_SIMULATE = os.getenv("BILLING_SIMULATE", "1") == "1"   # the test-clock buttons; turn off in production
+    BILLING_ENFORCE = os.getenv("BILLING_ENFORCE", "1") == "1"
+
     # Task execution
     STEP_DELAY = float(os.getenv("STEP_DELAY", "0.8"))  # seconds between steps so progress is visible in the UI
     OLLAMA_TIMEOUT = int(os.getenv("OLLAMA_TIMEOUT", "120"))

@@ -7,6 +7,8 @@ import { useMe } from '../../hooks/useMe'
 
 export default function Sidebar() {
   const me = useMe()
+  const { data: bill } = useApi('/api/billing', { until: () => false, intervalMs: 5000 })
+  const tasks = bill?.usage.tasks
   // Badge counts: refresh every 5s, and immediately after any `nexus:changed` event.
   const { data: stats } = useApi('/api/dashboard/stats', { until: () => false, intervalMs: 5000 })
   const counts = { tasks: stats?.openTasks, approvals: stats?.pendingApprovals }
@@ -45,8 +47,11 @@ export default function Sidebar() {
       </nav>
       <div className="sidebar-bottom">
         <div className="side-note">
-          <div className="side-note-title">Your AI workspace</div>
-          <div className="side-note-copy">Agents are working safely inside your business guardrails.</div>
+          <div className="side-note-title">{bill ? `${bill.plan[0].toUpperCase()}${bill.plan.slice(1)} plan${bill.status === 'trialing' ? ' · trial' : bill.status === 'past_due' ? ' · payment due' : ''}` : 'Your AI workspace'}</div>
+          <div className="side-note-copy">
+            {tasks ? `${tasks.used.toLocaleString()}${tasks.limit == null ? '' : ' of ' + tasks.limit.toLocaleString()} tasks used this period.` : 'Agents are working safely inside your business guardrails.'}{' '}
+            <NavLink to="/billing" style={{ color: '#b9adff', fontWeight: 700 }}>Billing →</NavLink>
+          </div>
         </div>
         <div className="workspace-user">
           <div className="avatar">{me.initials}</div>
