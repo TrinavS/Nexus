@@ -75,7 +75,7 @@ def _dt(iso):
 
 
 def money(cents):
-    return f"${cents / 100:,.2f}"
+    return f"₹{cents / 100:,.2f}"
 
 
 # --- subscription row -----------------------------------------------------------------------
@@ -102,7 +102,7 @@ def _set(db, **fields):
 
 
 def _log(db, action, detail, result="Success"):
-    audit.log(db, "Billing", "Billing", action, PLANS[sub(db)["plan"]]["name"] + " plan", result, detail, "dollar", None, "system")
+    audit.log(db, "Billing", "Billing", action, PLANS[sub(db)["plan"]]["name"] + " plan", result, detail, "rupee", None, "system")
 
 
 def price(plan, interval):

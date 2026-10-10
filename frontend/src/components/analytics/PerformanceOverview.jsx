@@ -4,8 +4,8 @@ import Icon from '../../icons/Icon'
 import { useApi } from '../../hooks/useApi'
 import { Bars, Delta, HBars } from './charts'
 
-const money = (v) => '$' + Math.round(v).toLocaleString()
-const usd = (cents) => '$' + (cents / 100).toLocaleString(undefined, { maximumFractionDigits: 0 })
+const money = (v) => '₹' + Math.round(v).toLocaleString('en-IN')
+const inr = (cents) => '₹' + (cents / 100).toLocaleString('en-IN', { maximumFractionDigits: 0 })
 const num = (v) => (v == null ? '—' : v.toLocaleString())
 const pct = (v) => (v == null ? '—' : v + '%')
 const dur = (s) => (s == null ? '—' : s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`)
@@ -62,7 +62,7 @@ export default function PerformanceOverview() {
       <div className="pf-kpis">
         <Kpi label="New leads" value={num(L.newLeads.value)} d={L.newLeads} icon="users" to="/crm" />
         <Kpi label="Lead → customer rate" value={pct(L.conversionRate.value)} d={L.conversionRate} unit="pts" icon="chart" note={L.cohortSize ? '' : 'No new leads yet'} to="/crm" />
-        <Kpi label="Subscription MRR" value={usd(S.mrrCents)} note={`${S.plan} plan · ${S.status.replace('_', ' ')}`} icon="dollar" to="/billing" />
+        <Kpi label="Subscription MRR" value={inr(S.mrrCents)} note={`${S.plan} plan · ${S.status.replace('_', ' ')}`} icon="rupee" to="/billing" />
         <Kpi label="Campaign click rate" value={pct(C.clickRate.value)} d={C.clickRate} unit="pts" icon="mail" note="No emails sent yet" to="/marketing" />
         <Kpi label="Workflow success rate" value={pct(W.successRate.value)} d={W.successRate} unit="pts" icon="workflow" note="No finished runs yet" to="/workflows?view=log" />
         <Kpi label="Hours saved (estimate)" value={W.hoursSaved.value} d={W.hoursSaved} icon="clock" to="/settings" />
@@ -91,7 +91,7 @@ export default function PerformanceOverview() {
             <div><b>{num(L.won.value)}</b><span>Won</span><Delta d={L.won} suffix="" /></div>
             <div><b>{num(L.lost.value)}</b><span>Lost</span><Delta d={L.lost} good="down" suffix="" /></div>
             <div><b>{L.avgDaysToWin == null ? '—' : L.avgDaysToWin + ' d'}</b><span>Avg time to win</span></div>
-            <div><b>{usd(L.pipelineValue * 100)}</b><span>Open pipeline / yr</span></div>
+            <div><b>{inr(L.pipelineValue * 100)}</b><span>Open pipeline / yr</span></div>
           </div>
           <Bars series={L.series} />
           <div className="pf-sub">PIPELINE NOW</div>
@@ -136,9 +136,9 @@ export default function PerformanceOverview() {
             </div>
           </div>
           <div className="pf-mini">
-            <div><b>{usd(S.mrrCents)}</b><span>MRR</span></div>
-            <div><b>{usd(S.arrCents)}</b><span>ARR</span></div>
-            <div><b>{usd(S.paid.value)}</b><span>Paid to Nexus</span><Delta d={S.paid} suffix="" good="down" /></div>
+            <div><b>{inr(S.mrrCents)}</b><span>MRR</span></div>
+            <div><b>{inr(S.arrCents)}</b><span>ARR</span></div>
+            <div><b>{inr(S.paid.value)}</b><span>Paid to Nexus</span><Delta d={S.paid} suffix="" good="down" /></div>
             <div><b>{S.failedPayments.value}</b><span>Failed payments</span></div>
           </div>
           <p className="pf-note">
@@ -146,9 +146,9 @@ export default function PerformanceOverview() {
           </p>
           <div className="pf-sub">INVOICES YOU ISSUED</div>
           <div className="pf-mini">
-            <div><b>{usd(S.issued.value)}</b><span>Issued</span><Delta d={S.issued} suffix="" /></div>
+            <div><b>{inr(S.issued.value)}</b><span>Issued</span><Delta d={S.issued} suffix="" /></div>
             <div><b>{S.invoicesIssued.value}</b><span>Invoices</span><Delta d={S.invoicesIssued} suffix="" /></div>
-            <div><b>{usd(S.refunded.value)}</b><span>Refunded</span></div>
+            <div><b>{inr(S.refunded.value)}</b><span>Refunded</span></div>
           </div>
           <Bars series={S.issuedSeries} color="#6fc3a0" />
           <div className="pf-sub">PLAN USAGE THIS PERIOD</div>

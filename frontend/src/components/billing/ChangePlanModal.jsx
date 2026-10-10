@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../../api'
 import { useToast } from '../../context/toast'
-import { refreshBilling, usd } from './billingFormat'
+import { refreshBilling, inr } from './billingFormat'
 
 export default function ChangePlanModal({ plan, interval, planName, onAddCard, onClose }) {
   const toast = useToast()
@@ -52,12 +52,12 @@ export default function ChangePlanModal({ plan, interval, planName, onAddCard, o
                 {preview.lines.map((l, i) => (
                   <div className="bill-line" key={i}>
                     <span>{l.description}</span>
-                    <span>{l.amountCents < 0 ? '−' + usd(-l.amountCents) : usd(l.amountCents)}</span>
+                    <span>{l.amountCents < 0 ? '−' + inr(-l.amountCents) : inr(l.amountCents)}</span>
                   </div>
                 ))}
                 <div className="bill-line total">
                   <span>Due today</span>
-                  <span>{usd(preview.amount)}</span>
+                  <span>{inr(preview.amount)}</span>
                 </div>
               </div>
             ) : null}

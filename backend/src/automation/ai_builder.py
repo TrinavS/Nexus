@@ -197,7 +197,7 @@ def rule_draft(prompt):
         "params": {"contact": var("contact_id"), "note": "Added by an automation."} if var("contact_id") else {"title": "Note", "message": ""}})
     add(r"assign|hand\s+(it\s+)?to|route", lambda m: {"type": "action", "action": "inbox.assign", "name": "Assign it", "params": {"conversation": var("conversation_id"), "assignee": "Support lead"}})
     add(r"(create|issue|raise)\s+(an?\s+)?invoice", lambda m: {"type": "action", "action": "billing.create_invoice", "name": "Create an invoice", "params": {
-        "customer": var("company") or var("customer") or "", "amount": (re.search(r"\$\s?([\d,]+(?:\.\d+)?)", prompt) or [None, ""])[1].replace(",", "")}})
+        "customer": var("company") or var("customer") or "", "amount": (re.search(r"₹\s?([\d,]+(?:\.\d+)?)", prompt) or [None, ""])[1].replace(",", "")}})
     add(r"campaign", lambda m: {"type": "action", "action": "marketing.create_campaign", "name": "Draft a campaign", "params": {"goal": prompt[:300]}})
     add(r"(?:then|and|,)\s*(?:move|set|change).{0,25}(" + "|".join(s.lower() for s in crm.STAGES) + ")", lambda m: {"type": "action", "action": "crm.update_stage", "name": "Move to a stage", "params": {
         "contact": var("contact_id"), "stage": next(s for s in crm.STAGES if s.lower() == m.group(1))}})
@@ -221,13 +221,13 @@ def rule_draft(prompt):
             notes.append("Fill in who the email goes to.")
         steps.append(s)
 
-    cond = re.search(r"\bif\s+(?:the\s+|it'?s\s+|it\s+is\s+)?(\w+)(?:\s+(?:is|=|equals|over|above|greater than|more than|under|below|less than)\s+([\w$.,]+))?", t)
+    cond = re.search(r"\bif\s+(?:the\s+|it'?s\s+|it\s+is\s+)?(\w+)(?:\s+(?:is|=|equals|over|above|greater than|more than|under|below|less than)\s+([\w₹.,]+))?", t)
     if cond and steps:
         word, val = cond.group(1), cond.group(2)
         left = next((f for f in fields if f.replace("_", " ") == word or f == word), None)
         if left and val:
             op = ">" if re.search(r"over|above|greater|more", cond.group(0)) else "<" if re.search(r"under|below|less", cond.group(0)) else "=="
-            rule = {"left": "{{trigger." + left + "}}", "op": op, "right": val.strip("$,")}
+            rule = {"left": "{{trigger." + left + "}}", "op": op, "right": val.strip("₹,")}
         elif word == "urgent" and "priority" in fields:
             rule = {"left": "{{trigger.priority}}", "op": "==", "right": "urgent"}
         else:

@@ -110,12 +110,12 @@ export default function ProductFormModal({ product, categories, onClose, onSave 
             <textarea id="p-desc" rows={2} value={f.description} maxLength={300} onChange={set('description')} />
           </div>
           <div className="inv-field">
-            <label htmlFor="p-cost">Unit cost ($)</label>
+            <label htmlFor="p-cost">Unit cost (₹)</label>
             <input id="p-cost" type="number" min="0" step="0.01" value={f.unitCost} onChange={set('unitCost')} />
             {errors.unitCost ? <span className="err">{errors.unitCost}</span> : null}
           </div>
           <div className="inv-field">
-            <label htmlFor="p-price">Sale price ($)</label>
+            <label htmlFor="p-price">Sale price (₹)</label>
             <input id="p-price" type="number" min="0" step="0.01" value={f.salePrice} onChange={set('salePrice')} />
             {errors.salePrice ? <span className="err">{errors.salePrice}</span> : null}
           </div>

@@ -44,9 +44,9 @@ INVOICES = {
 }
 
 VENDORS = [
-    ("PackRight Supplies", "Eco corrugated boxes", "$0.42 / unit", "5 days"),
-    ("GreenWrap Co.", "Recycled mailers", "$0.31 / unit", "7 days"),
-    ("BoxHub", "Custom-printed cartons", "$0.58 / unit", "10 days"),
+    ("PackRight Supplies", "Eco corrugated boxes", "₹0.42 / unit", "5 days"),
+    ("GreenWrap Co.", "Recycled mailers", "₹0.31 / unit", "7 days"),
+    ("BoxHub", "Custom-printed cartons", "₹0.58 / unit", "10 days"),
 ]
 
 
@@ -148,15 +148,15 @@ def get_invoice(args, ctx, db):
     if row:
         ctx["invoice"] = {"id": row["number"], "customer": row["customer"], "amount": row["amount_cents"] / 100, "status": row["status"].capitalize(),
                           "note": f"Issued by {row['created_by']} on {day_label(row['created_at'])}."}
-        return f"{row['number']} · {row['customer']} · ${row['amount_cents'] / 100:,.2f} · {row['status'].capitalize()}"
+    return f"{row['number']} · {row['customer']} · ₹{row['amount_cents'] / 100:,.2f} · {row['status'].capitalize()}"
     inv = INVOICES.get(number)
     if inv is None:
         raise ValueError(f"Invoice {args.get('invoice_id') or '(none given)'} was not found in billing.")
     ctx["invoice"] = inv
-    return f"{inv['id']} · {inv['customer']} · ${inv['amount']:,.2f} · {inv['status']}"
+    return f"{inv['id']} · {inv['customer']} · ₹{inv['amount']:,.2f} · {inv['status']}"
 
 
-@tool("issue_refund", "dollar", "Refund an invoice in Stripe test mode. args: invoice_id, amount. SENSITIVE above $1,000")
+@tool("issue_refund", "rupee", "Refund an invoice in Stripe test mode. args: invoice_id, amount. SENSITIVE above ₹1,000")
 def issue_refund(args, ctx, db):
     amount = args.get("amount") or ctx.get("invoice", {}).get("amount")
     if not amount:
@@ -166,33 +166,38 @@ def issue_refund(args, ctx, db):
         if row["status"] == "refunded":
             raise ValueError(f"{row['number']} has already been refunded.")
         if round(amount * 100) > row["amount_cents"]:
-            raise ValueError(f"{row['number']} was for ${row['amount_cents'] / 100:,.2f}, so ${amount:,.2f} can't be refunded.")
+            raise ValueError(f"{row['number']} was for ₹{row['amount_cents'] / 100:,.2f}, so ₹{amount:,.2f} can't be refunded.")
         db.execute("UPDATE customer_invoices SET status = 'refunded' WHERE id = ?", (row["id"],))
         db.commit()
         if row["contact_id"]:
-            crm.log_activity(db, row["contact_id"], "note", f"Refund of ${amount:,.2f} issued on {row['number']} (Stripe test mode)", ctx.get("task_id"), "Nexus")
-    return f"Refund of ${amount:,.2f} issued in Stripe test mode"
+            crm.log_activity(db, row["contact_id"], "note", f"Refund of ₹{amount:,.2f} issued on {row['number']} (Stripe test mode)", ctx.get("task_id"), "Nexus")
+    return f"Refund of ₹{amount:,.2f} issued in Stripe test mode"
 
 
-@tool("create_invoice", "dollar", "Create an invoice for a customer and save it in Billing. args: customer, amount. SENSITIVE above $5,000")
+@tool("create_invoice", "rupee", "Create an invoice for a customer and save it in Billing. args: customer, amount. SENSITIVE above ₹5,000")
 def create_invoice(args, ctx, db):
     customer = str(args.get("customer") or "").strip()
     amount = args.get("amount")
     if not customer or not amount:
         raise ValueError("An invoice needs a customer and an amount.")
     if amount <= 0 or amount > 100_000_000:
-        raise ValueError("The invoice amount must be more than $0 and no more than $100,000,000.")
+        raise ValueError("The invoice amount must be more than ₹0 and no more than ₹100,000,000.")
+    action_id = ctx.get("action_id")
+    existing = db.execute("SELECT * FROM customer_invoices WHERE action_id = ?", (action_id,)).fetchone() if action_id else None
+    if existing:
+        ctx["created_invoice"] = {"id": existing["number"], "customer": existing["customer"], "amount": existing["amount_cents"] / 100}
+        return f"{existing['number']} created for {existing['customer']} · ₹{existing['amount_cents'] / 100:,.2f}"
     last = db.execute("SELECT MAX(CAST(SUBSTR(number, 5) AS INTEGER)) FROM customer_invoices").fetchone()[0] or 3000
     number = f"INV-{last + 1}"
     contact = crm.find_by_company(db, customer) or db.execute("SELECT * FROM contacts WHERE name = ? COLLATE NOCASE LIMIT 1", (customer,)).fetchone()
-    db.execute("INSERT INTO customer_invoices (number, customer, contact_id, amount_cents, created_by, created_at, task_id) VALUES (?,?,?,?,?,?,?)",
-               (number, customer, contact["id"] if contact else None, round(amount * 100), ctx.get("actor") or current_app.config["CURRENT_USER"], now_iso(), ctx.get("task_id")))
+    db.execute("INSERT INTO customer_invoices (number, customer, contact_id, amount_cents, created_by, created_at, task_id, action_id) VALUES (?,?,?,?,?,?,?,?)",
+               (number, customer, contact["id"] if contact else None, round(amount * 100), ctx.get("actor") or current_app.config["CURRENT_USER"], now_iso(), ctx.get("task_id"), action_id))
     db.commit()
     events.emit(db, "invoice.created", {"number": number, "customer": customer, "amount": amount, "contact_id": contact["id"] if contact else ""})
     if contact:
-        crm.log_activity(db, contact["id"], "note", f"Invoice {number} issued for ${amount:,.2f}", ctx.get("task_id"), "Nexus")
+        crm.log_activity(db, contact["id"], "note", f"Invoice {number} issued for ₹{amount:,.2f}", ctx.get("task_id"), "Nexus")
     ctx["created_invoice"] = {"id": number, "customer": customer, "amount": amount}
-    return f"{number} created for {customer} · ${amount:,.2f}" + (" · linked to their CRM record" if contact else " · no matching CRM contact")
+    return f"{number} created for {customer} · ₹{amount:,.2f}" + (" · linked to their CRM record" if contact else " · no matching CRM contact")
 
 
 @tool("send_discount_offer", "mail", "Prepare and send a discounted renewal/sales offer to ONE account in a single step. args: customer, discount_pct. SENSITIVE above 15%")
@@ -219,6 +224,7 @@ def create_team_task(args, ctx, db):
         db, title=title, description=args.get("description", ""), priority=args.get("priority", "medium"),
         due_at=args.get("due_at"), assignee=args.get("assignee"),
         created_by=current_app.config["CURRENT_USER"], source=f"AI agent · {agent}",
+        action_id=ctx.get("action_id"),
     )
     ctx["team_task_id"] = task_id
     return f"Team task #{task_id} created for {args.get('assignee') or 'the team'} · {args.get('priority', 'medium')} priority"
@@ -280,7 +286,7 @@ def create_campaign_draft(args, ctx, db):
         if not crm.match_stage(stage):
             raise ValueError(f"“{stage}” isn't a pipeline stage. Use one of: {', '.join(crm.STAGES)}.")
         aud["stages"] = [crm.match_stage(stage)]
-    campaign_id = marketing.create(db, name, goal, steps, aud, "Sales Agent", origin_task_id=ctx.get("task_id"))
+    campaign_id = marketing.create(db, name, goal, steps, aud, "Sales Agent", origin_task_id=ctx.get("task_id"), action_id=ctx.get("action_id"))
     ctx["campaign_id"] = campaign_id
     campaign = marketing.get(db, campaign_id)
     ctx["campaign_snapshot"] = {key: campaign[key] for key in ("name", "goal", "audience_json", "steps_json")}
@@ -297,7 +303,7 @@ def create_webinar_draft(args, ctx, db):
     description, agenda, by = webinars.draft_copy(db, topic)
     start = (datetime.now() + timedelta(days=7)).replace(hour=10, minute=0, second=0, microsecond=0)
     wid = webinars.create(db, {"title": title, "description": description, "agenda": agenda, "startAt": start.isoformat(),
-                               "durationMin": 45, "capacity": min(100, webinars.attendee_cap(db))}, "Sales Agent", origin_task_id=ctx.get("task_id"))
+                               "durationMin": 45, "capacity": min(100, webinars.attendee_cap(db))}, "Sales Agent", origin_task_id=ctx.get("task_id"), action_id=ctx.get("action_id"))
     ctx["webinar_id"] = wid
     webinar = webinars.get(db, wid)
     ctx["webinar_snapshot"] = {key: webinar[key] for key in ("title", "description", "agenda", "host", "start_at", "duration_min", "capacity")}
@@ -358,7 +364,7 @@ def create_purchase_order_tool(args, ctx, db):
             raise ValueError("Each item needs product_id, quantity, and unit_cost")
     po = inventory.create_purchase_order(db, int(supplier_id), items, notes, "Procurement Agent")
     ctx["purchase_order"] = po
-    return f"Created {po['poNumber']} for supplier {supplier_id} · {len(items)} items · ${po['totalAmount']:,.2f}"
+    return f"Created {po['poNumber']} for supplier {supplier_id} · {len(items)} items · ₹{po['totalAmount']:,.2f}"
 
 
 @tool("receive_purchase_order", "inbox", "Record received items for a purchase order. args: po_id, receipts[{product_id, quantity_received}]")
@@ -396,7 +402,7 @@ def suggest_reorders_tool(args, ctx, db):
     lines = []
     for s in result["suggestions"]:
         sup = s["supplier"]
-        lines.append(f"{sup['name']} (lead time: {sup['leadTimeDays']}d): ${s['totalEstimatedCost']:,.2f} for {len(s['items'])} items")
+        lines.append(f"{sup['name']} (lead time: {sup['leadTimeDays']}d): ₹{s['totalEstimatedCost']:,.2f} for {len(s['items'])} items")
     return f"{result['message']}:\n" + "\n".join(lines)
 
 
@@ -421,7 +427,7 @@ def create_contact(args, ctx, db):
         raise ValueError(f"{dup['name']} ({dup['company']}) is already in the CRM, so nobody was added.")
     billing.enforce(db, "contacts")
     user = current_app.config["CURRENT_USER"]
-    cid = crm.add_contact(db, name, company, email, phone, stage, user, "Nexus Agent" if not ctx.get("actor") else f"Automation: {ctx['actor']}"[:60])
+    cid = crm.add_contact(db, name, company, email, phone, stage, user, "Nexus Agent" if not ctx.get("actor") else f"Automation: {ctx['actor']}"[:60], action_id=ctx.get("action_id"))
     crm.log_activity(db, cid, "created", f"Added to the CRM as {stage.lower()} by " + (f"the automation “{ctx['actor']}”" if ctx.get("actor") else "the Nexus agent"), ctx.get("task_id"), "Nexus")
     ctx["contact_id"] = cid
     return f"{name} · {company} added to the CRM as {stage.lower()} · owner {user}"
@@ -439,7 +445,7 @@ def _term(args):
 
 
 def _money(cents):
-    return f"${cents / 100:,.2f}"
+    return f"₹{cents / 100:,.2f}"
 
 
 @tool("query_crm", "users", "Read CRM data: how many contacts, by stage, pipeline value, or the status of one person or company. args: query (a name or company), stage, days (added in the last N days)")
@@ -474,7 +480,7 @@ def query_crm(args, ctx, db):
             open_conv = db.execute("SELECT COUNT(*) FROM conversations WHERE contact_id = ? AND status != 'resolved'", (r["id"],)).fetchone()[0]
             last = db.execute("SELECT summary, created_at FROM crm_activities WHERE contact_id = ? ORDER BY created_at DESC, id DESC LIMIT 1", (r["id"],)).fetchone()
             lines.append(f"{r['name']} · {r['company']} · {r['stage']} · owner {r['owner'] or 'none'}"
-                         + (f" · {r['plan'] or 'plan'} {'$' + format(r['annual_price'], ',.0f') + '/yr' if r['annual_price'] else ''}" if r["annual_price"] else "")
+                         + (f" · {r['plan'] or 'plan'} {'₹' + format(r['annual_price'], ',.0f') + '/yr' if r['annual_price'] else ''}" if r["annual_price"] else "")
                          + f" · last contacted {ago(r['last_contacted_at']) if r['last_contacted_at'] else 'never'}"
                          + (f" · {open_conv} open conversation{'s' if open_conv != 1 else ''}" if open_conv else "")
                          + (f" · latest: {last['summary'][:90]}" if last else ""))
@@ -485,13 +491,13 @@ def query_crm(args, ctx, db):
         lines.append("By stage: " + ", ".join(f"{s} {by[s]}" for s in crm.STAGES if s in by))
         open_value = sum(r["annual_price"] or 0 for r in rows if r["stage"] in crm.PIPELINE)
         if open_value:
-            lines.append(f"Open pipeline value (contacts with a price): ${open_value:,.0f}/yr")
+            lines.append(f"Open pipeline value (contacts with a price): ₹{open_value:,.0f}/yr")
         shown = rows[:8]
         lines.append("; ".join(f"{r['name']} ({r['company']}, {r['stage']})" for r in shown) + (f"; and {len(rows) - 8} more" if len(rows) > 8 else ""))
     return "\n".join(lines)
 
 
-@tool("query_billing", "dollar", "Read billing data: the Nexus plan and usage, invoices the workspace has issued to customers, their totals. args: query (a customer name)")
+@tool("query_billing", "rupee", "Read billing data: the Nexus plan and usage, invoices the workspace has issued to customers, their totals. args: query (a customer name)")
 def query_billing(args, ctx, db):
     st = billing.state(db)
     plan = billing.PLANS[st["plan"]]["name"]

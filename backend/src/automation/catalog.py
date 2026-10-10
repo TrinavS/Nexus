@@ -61,7 +61,7 @@ STAGE_OPTIONS = list(crm.STAGES)
 
 def _num(v, label):
     try:
-        n = float(str(v).replace(",", "").replace("$", ""))
+        n = float(str(v).replace(",", "").replace("₹", ""))
     except ValueError:
         raise StepError(f"{label} must be a number, but it was “{v}”.")
     if n != n or n in (float("inf"), float("-inf")):
@@ -230,7 +230,7 @@ def inbox_reply(db, p, ctx):
 # --- Billing, marketing, webinars -----------------------------------------------------------------
 
 @action("billing.create_invoice", "Billing", "Create an invoice", "Issue an invoice to a customer. Large invoices pause for a manager's approval, as everywhere else.",
-        [P("customer", "Customer", required=True), P("amount", "Amount ($)", "number", True)],
+        [P("customer", "Customer", required=True), P("amount", "Amount (₹)", "number", True)],
         [("number", "Invoice number"), ("amount", "Amount")], connector="Stripe Test Mode", policy_tool="create_invoice")
 def billing_create_invoice(db, p, ctx):
     amount = _num(p.get("amount"), "The amount")
@@ -240,7 +240,7 @@ def billing_create_invoice(db, p, ctx):
     except ValueError as e:
         raise StepError(str(e))
     inv = ictx["created_invoice"]
-    return {"summary": f"{inv['id']} created for {inv['customer']} · ${amount:,.2f}", "number": inv["id"], "amount": amount}
+    return {"summary": f"{inv['id']} created for {inv['customer']} · ₹{amount:,.2f}", "number": inv["id"], "amount": amount}
 
 
 @action("marketing.create_campaign", "Marketing", "Draft a marketing campaign", "Write a campaign draft with AI. It is only a draft: launching it still needs a manager's approval.",

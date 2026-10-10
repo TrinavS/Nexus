@@ -215,7 +215,7 @@ def _link_crm(db, order_id, o, prev, user):
             db.execute("UPDATE orders SET contact_id = ? WHERE id = ?", (cid, order_id))
     if not cid:
         return
-    money = f"${total_of(o):,.2f}"
+    money = f"₹{total_of(o):,.2f}"
     if prev is None:
         crm.log_activity(db, cid, "note", f"Order {o['id']} placed · {money} · {o['payment'].lower()} · via {o['source']}", None, "Orders")
         events.emit(db, "order.placed", {"number": o["id"], "customer": o["customer"], "email": o["email"], "total": total_of(o), "payment": o["payment"], "source": o["source"], "contact_id": cid})

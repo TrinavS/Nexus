@@ -9,7 +9,7 @@ import ChangePlanModal from '../components/billing/ChangePlanModal'
 import InvoiceModal from '../components/billing/InvoiceModal'
 import PaymentModal from '../components/billing/PaymentModal'
 import UsageMeters from '../components/billing/UsageMeters'
-import { refreshBilling, usd } from '../components/billing/billingFormat'
+import { refreshBilling, inr } from '../components/billing/billingFormat'
 import { useToast } from '../context/toast'
 import { useApi } from '../hooks/useApi'
 
@@ -79,7 +79,7 @@ export default function Billing() {
             {bill.status === 'trialing' ? (
               <div className="bill-banner blue">
                 <span>
-                  <b>Free trial of {current.name}</b> ends on {bill.trialEnd} ({bill.daysLeft} day{bill.daysLeft === 1 ? '' : 's'} left). Then {usd(bill.upcoming?.amountCents ?? 0)} is charged to{' '}
+                  <b>Free trial of {current.name}</b> ends on {bill.trialEnd} ({bill.daysLeft} day{bill.daysLeft === 1 ? '' : 's'} left). Then {inr(bill.upcoming?.amountCents ?? 0)} is charged to{' '}
                   {pm ? `${pm.brand} •••• ${pm.last4}` : 'your card'}.
                 </span>
               </div>
@@ -107,12 +107,12 @@ export default function Billing() {
                   {bill.status === 'trialing' ? <Badge status="Trial" /> : bill.status === 'past_due' ? <Badge status="Past due" /> : <Badge status="Active" />}
                 </div>
                 <div className="bill-big">
-                  {bill.plan === 'free' ? 'Free forever' : `${usd(current.price[bill.interval])} per ${bill.interval === 'month' ? 'month' : 'year'}`}
+                  {bill.plan === 'free' ? 'Free forever' : `${inr(current.price[bill.interval])} per ${bill.interval === 'month' ? 'month' : 'year'}`}
                 </div>
                 <div className="bill-dates">
                   Period: {bill.periodStart} – {bill.periodEnd}
                   <br />
-                  {bill.upcoming ? <>Next invoice: <b>{usd(bill.upcoming.amountCents)}</b> on {bill.upcoming.date} ({bill.upcoming.description})</> : 'No upcoming charges.'}
+                  {bill.upcoming ? <>Next invoice: <b>{inr(bill.upcoming.amountCents)}</b> on {bill.upcoming.date} ({bill.upcoming.description})</> : 'No upcoming charges.'}
                 </div>
               </section>
               <section className="card bill-card">
@@ -158,10 +158,10 @@ export default function Billing() {
                     <h3>{p.name}</h3>
                     <div className="tag">{p.tagline}</div>
                     <div className="bill-price">
-                      {price === 0 ? '$0' : usd(price)}
+                      {price === 0 ? '₹0' : inr(price)}
                       <small> / {interval === 'month' ? 'month' : 'year'}</small>
                     </div>
-                    <div className="bill-sub">{interval === 'year' && price ? `${usd(Math.round(price / 12))} a month, billed yearly` : ''}</div>
+                    <div className="bill-sub">{interval === 'year' && price ? `${inr(Math.round(price / 12))} a month, billed yearly` : ''}</div>
                     <ul>
                       <li>{p.limits.tasks.toLocaleString()} tasks per period</li>
                       <li>{p.limits.workflows == null ? 'Unlimited' : p.limits.workflows} workflows</li>
@@ -205,7 +205,7 @@ export default function Billing() {
                       </button>
                       <span className="muted hide-sm" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{i.description}</span>
                       <span className="muted hide-sm">{i.date}</span>
-                      <span className="amt">{usd(i.amountCents)}</span>
+                      <span className="amt">{inr(i.amountCents)}</span>
                       <Badge status={i.status === 'paid' ? 'Paid' : 'Failed'} />
                     </div>
                   ))}
@@ -218,7 +218,7 @@ export default function Billing() {
               <p>Invoices to your own customers, created by you or by the Nexus agent. Large ones wait for a manager’s approval first.</p>
               {issued.length === 0 ? (
                 <div style={{ color: '#9097a5', fontSize: 11, padding: '10px 0' }}>
-                  None yet. Ask in the Command Center: “Create an invoice for Northstar Studio for $750”.
+                  None yet. Ask in the Command Center: “Create an invoice for Northstar Studio for ₹750”.
                 </div>
               ) : (
                 <>
@@ -242,7 +242,7 @@ export default function Billing() {
                       </span>
                       <span className="muted hide-sm">{i.customer}</span>
                       <span className="muted hide-sm">{i.created} · {i.createdBy}</span>
-                      <span className="amt">{usd(i.amountCents)}</span>
+                      <span className="amt">{inr(i.amountCents)}</span>
                       <Badge status={i.status === 'issued' ? 'Issued' : 'Refunded'} />
                     </div>
                   ))}

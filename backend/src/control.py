@@ -29,7 +29,7 @@ TITLES = {
     "send_discount_offer": "Send a discounted offer", "create_campaign_draft": "Draft a marketing campaign", "create_webinar_draft": "Draft a webinar",
     "create_event": "Create a calendar event", "search_leads": "Find leads in the CRM", "draft_emails": "Write follow-up email drafts", "get_invoice": "Look up an invoice",
     "search_vendors": "Search suppliers", "summarize_approvals": "Summarise pending approvals", "answer_question": "Answer from the Knowledge Base", "respond": "Reply",
-    "query_crm": "Read CRM data", "query_billing": "Read billing data", "query_marketing": "Read marketing data", "query_webinars": "Read webinar data", "query_inbox": "Read inbox data",
+    "query_crm": "Read CRM data", "query_billing": "Read billing data", "query_marketing": "Read marketing data", "query_webinars": "Read webinar data", "query_inbox": "Read inbox data", "create_team_task": "Create a team task",
 }
 DUPLICATE_WINDOW_MIN = 10
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -45,6 +45,67 @@ def plan_hash(plan):
     """A fingerprint of what the plan would DO (who runs it, which tools, which arguments). Names and wording don't count."""
     body = {"agent": plan["agent"], "steps": [{"tool": s["tool"], "args": s.get("args", {})} for s in plan["steps"]]}
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":"), default=str).encode()).hexdigest()
+
+
+def action_id(task_id, h, index):
+    """Stable ID for one logical plan step; retries and competing runners derive the same key."""
+    token = hashlib.sha256(f"{task_id}:{h}:{index}".encode()).hexdigest()
+    return "act_" + token[:40]
+
+
+def initialize_actions(db, task_id, plan, version, h):
+    """Persist pending action identities before execution starts."""
+    for index, step in enumerate(plan["steps"]):
+        key = action_id(task_id, h, index)
+        db.execute("UPDATE task_steps SET action_id = ? WHERE task_id = ? AND plan_index = ?", (key, task_id, index))
+        db.execute(
+            "INSERT OR IGNORE INTO agent_actions (action_id, task_id, plan_version, plan_hash, step_index, tool, args_json, status, updated_at) "
+            "VALUES (?,?,?,?,?,?,?,'pending',?)",
+            (key, task_id, version, h, index, step["tool"], json.dumps(step.get("args", {}), sort_keys=True), now_iso()),
+        )
+    db.commit()
+
+
+def claim_action(db, key, task_id, version, h, index, step, retry_safe=False):
+    """Atomically claim an action or return its persisted state to a concurrent runner."""
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        row = db.execute("SELECT * FROM agent_actions WHERE action_id = ?", (key,)).fetchone()
+        now = now_iso()
+        if row is None:
+            db.execute(
+                "INSERT INTO agent_actions (action_id, task_id, plan_version, plan_hash, step_index, tool, args_json, status, attempts, started_at, updated_at) "
+                "VALUES (?,?,?,?,?,?,?,'running',1,?,?)",
+                (key, task_id, version, h, index, step["tool"], json.dumps(step.get("args", {}), sort_keys=True), now, now),
+            )
+            db.commit()
+            return {"state": "claimed", "attempt": 1}
+        if row["status"] == "pending" or (row["status"] == "failed" and retry_safe):
+            attempt = row["attempts"] + 1
+            db.execute("UPDATE agent_actions SET status='running', attempts=?, verification='not_applicable', detail='', result='', started_at=?, finished_at=NULL, updated_at=? WHERE action_id=?",
+                       (attempt, now, now, key))
+            db.commit()
+            return {"state": "claimed", "attempt": attempt}
+        db.commit()
+        return {"state": row["status"], "attempt": row["attempts"], "row": row}
+    except Exception:
+        db.rollback()
+        raise
+
+
+def finish_action(db, key, status, verification, detail, result=""):
+    db.execute("UPDATE agent_actions SET status=?, verification=?, detail=?, result=?, finished_at=?, updated_at=? WHERE action_id=?",
+               (status, verification, (detail or "")[:600], (result or "")[:600], now_iso(), now_iso(), key))
+    db.commit()
+
+
+def action_stale(row, minutes=5):
+    if not row or not row["updated_at"]:
+        return False
+    try:
+        return (datetime.now() - datetime.fromisoformat(row["updated_at"])).total_seconds() >= minutes * 60
+    except (TypeError, ValueError):
+        return False
 
 
 def save_version(db, task_id, plan, user, reason):
@@ -94,7 +155,7 @@ def _invoice(db, number):
 
 
 def _money(v):
-    return f"${v:,.2f}"
+    return f"₹{v:,.2f}"
 
 
 def describe(db, plan, i):
@@ -144,6 +205,9 @@ def describe(db, plan, i):
     elif tool == "create_event":
         add("Calendar", a.get("title") or "Meeting", a.get("when") or "next available slot")
         t["outcome"] = "The event is added to the (demo) team calendar."
+    elif tool == "create_team_task":
+        add("Team task", a.get("title") or "(no title)", f"{a.get('priority') or 'medium'} priority · assigned to {a.get('assignee') or 'the team'}")
+        t["outcome"] = "A task with these details is saved in the team task list and appears in workload reporting."
     elif tool in READ_TOOLS:
         add(MODULE_NAME.get(tool, "Workspace"), "current data", "")
         t["outcome"] = "Nothing changes; data is read and summarised."
@@ -172,14 +236,14 @@ def _required(db, plan, i):
         if not str(a.get("customer") or "").strip():
             return "An invoice needs a customer."
         if not a.get("amount") or a["amount"] <= 0:
-            return "An invoice needs an amount above $0."
+            return "An invoice needs an amount above ₹0."
         if a["amount"] > 100_000_000:
             return "The invoice amount is too large."
     elif tool in ("issue_refund", "get_invoice"):
         if not a.get("invoice_id") and "get_invoice" not in earlier:
             return "Say which invoice (for example INV-2084)."
         if a.get("amount") is not None and a["amount"] <= 0:
-            return "The refund amount must be above $0."
+            return "The refund amount must be above ₹0."
     elif tool == "send_discount_offer":
         if not str(a.get("customer") or "").strip():
             return "Say which account the offer is for."
@@ -193,6 +257,11 @@ def _required(db, plan, i):
     elif tool == "create_event":
         if not str(a.get("title") or "").strip():
             return "The event needs a title."
+    elif tool == "create_team_task":
+        if not str(a.get("title") or "").strip():
+            return "A team task needs a clear title."
+        if str(a.get("priority") or "medium").lower() not in ("low", "medium", "high", "urgent"):
+            return "Choose low, medium, high, or urgent priority for the team task."
     elif tool == "send_emails" and "draft_emails" not in earlier:
         return "There are no drafts to send: a step that writes the drafts must come first."
     return None
@@ -307,18 +376,29 @@ def preflight(db, plan, task_id=None):
 
 def verify(db, tool, args, ctx, task_id):
     """Read the saved records back. Returns (status, detail): verified | unverified | failed | not_applicable."""
+    key = ctx.get("action_id")
     if tool == "create_contact":
-        row = db.execute("SELECT * FROM contacts WHERE id = ?", (ctx.get("contact_id"),)).fetchone()
+        row = db.execute("SELECT * FROM contacts WHERE action_id = ?", (key,)).fetchone() if key else None
+        row = row or db.execute("SELECT * FROM contacts WHERE id = ?", (ctx.get("contact_id"),)).fetchone()
         if row is None:
             return "failed", "The contact is not in the CRM."
+        ctx["contact_id"] = row["id"]
+        if row["name"].lower() != str(args.get("name") or "").strip().lower() or row["company"].lower() != str(args.get("company") or "Not provided").strip().lower():
+            return "failed", "The saved contact name or company differs from the plan."
         if args.get("email") and row["email"].lower() != str(args["email"]).strip().lower():
             return "failed", "The saved email differs from the plan."
+        if args.get("phone") and row["phone"] != str(args["phone"]).strip():
+            return "failed", "The saved phone number differs from the plan."
+        if args.get("stage") and row["stage"] != crm.match_stage(args["stage"]):
+            return "failed", "The saved lead stage differs from the plan."
         return "verified", f"{row['name']} is in the CRM (contact #{row['id']})."
     if tool == "create_invoice":
+        row = db.execute("SELECT * FROM customer_invoices WHERE action_id = ?", (key,)).fetchone() if key else None
         inv = ctx.get("created_invoice") or {}
-        row = db.execute("SELECT * FROM customer_invoices WHERE number = ?", (inv.get("id"),)).fetchone()
+        row = row or db.execute("SELECT * FROM customer_invoices WHERE number = ?", (inv.get("id"),)).fetchone()
         if row is None:
             return "failed", "The invoice is not in Billing."
+        ctx["created_invoice"] = {"id": row["number"], "customer": row["customer"], "amount": row["amount_cents"] / 100}
         if row["amount_cents"] != round(float(args["amount"]) * 100) or row["customer"].lower() != str(args["customer"]).strip().lower():
             return "failed", f"{row['number']} was saved with different details than planned."
         return "verified", f"{row['number']} is saved in Billing for {_money(row['amount_cents'] / 100)}."
@@ -339,11 +419,49 @@ def verify(db, tool, args, ctx, task_id):
         row = db.execute("SELECT 1 FROM crm_activities WHERE contact_id = ? AND task_id = ? AND kind = 'email'", (c["id"], task_id)).fetchone()
         return ("verified", f"The offer is logged on {c['name']}'s timeline.") if row else ("failed", "The offer was not logged on the CRM timeline.")
     if tool == "create_campaign_draft":
-        row = db.execute("SELECT * FROM campaigns WHERE id = ?", (ctx.get("campaign_id"),)).fetchone()
+        row = db.execute("SELECT * FROM campaigns WHERE action_id = ?", (key,)).fetchone() if key else None
+        row = row or db.execute("SELECT * FROM campaigns WHERE id = ?", (ctx.get("campaign_id"),)).fetchone()
+        if row:
+            ctx["campaign_id"] = row["id"]
+            expected_name = str(args.get("title") or args.get("query") or args.get("message") or "").strip()[:80]
+            expected_goal = str(args.get("query") or args.get("message") or "").strip()[:300]
+            if expected_name and row["name"] != expected_name:
+                return "failed", "The saved campaign name differs from the plan."
+            if row["goal"] != expected_goal:
+                return "failed", "The saved campaign goal differs from the plan."
         return ("verified", f"“{row['name']}” exists as a {row['status']} campaign.") if row else ("failed", "The campaign draft is not saved.")
     if tool == "create_webinar_draft":
-        row = db.execute("SELECT * FROM webinars WHERE id = ?", (ctx.get("webinar_id"),)).fetchone()
+        row = db.execute("SELECT * FROM webinars WHERE action_id = ?", (key,)).fetchone() if key else None
+        row = row or db.execute("SELECT * FROM webinars WHERE id = ?", (ctx.get("webinar_id"),)).fetchone()
+        if row:
+            ctx["webinar_id"] = row["id"]
+            expected_title = str(args.get("title") or args.get("query") or args.get("message") or "").strip()[:120]
+            if expected_title and row["title"] != expected_title:
+                return "failed", "The saved webinar title differs from the plan."
         return ("verified", f"“{row['title']}” exists as a {row['status']} webinar.") if row else ("failed", "The webinar draft is not saved.")
+    if tool == "create_team_task":
+        row = db.execute("SELECT * FROM team_tasks WHERE action_id = ?", (key,)).fetchone() if key else None
+        if row is None and ctx.get("team_task_id"):
+            row = db.execute("SELECT * FROM team_tasks WHERE id = ?", (ctx["team_task_id"],)).fetchone()
+        if row is None:
+            return "failed", "The team task is not saved."
+        ctx["team_task_id"] = row["id"]
+        if row["title"].strip().lower() != str(args.get("title") or "").strip().lower():
+            return "failed", "The saved task title differs from the plan."
+        if row["description"] != str(args.get("description") or "").strip():
+            return "failed", "The saved task description differs from the plan."
+        if row["priority"] != str(args.get("priority") or "medium").lower():
+            return "failed", "The saved task priority differs from the plan."
+        expected_due = datetime.fromisoformat(str(args["due_at"]).strip()).isoformat(timespec="minutes") if args.get("due_at") else None
+        if row["due_at"] != expected_due:
+            return "failed", "The saved task deadline differs from the plan."
+        if args.get("assignee"):
+            member = db.execute("SELECT name FROM team_members WHERE id = ?", (row["assignee_id"],)).fetchone() if row["assignee_id"] else None
+            if not member or member["name"].lower() != str(args["assignee"]).strip().lower():
+                return "failed", "The saved task assignee differs from the plan."
+        elif row["assignee_id"] is not None:
+            return "failed", "The saved task has an unexpected assignee."
+        return "verified", f"Task #{row['id']} is saved for the team."
     if tool == "create_event":
         return "unverified", "The demo calendar keeps no record of events, so this can't be checked."
     return "not_applicable", ""
@@ -351,11 +469,11 @@ def verify(db, tool, args, ctx, task_id):
 
 # --- recording and reporting ------------------------------------------------------------------------------
 
-def record(db, task, plan, version, h, index, status, verification, detail, result, approval_id, user, started):
+def record(db, task, plan, version, h, index, status, verification, detail, result, approval_id, user, started, action_key=None):
     cur = db.execute(
-        "INSERT INTO action_executions (task_id, plan_version, plan_hash, step_index, tool, title, args_json, status, verification, verification_detail, result, approval_id, executed_by, started_at, finished_at) "
-        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        (task["id"], version, h, index, plan["steps"][index]["tool"], plan["steps"][index].get("name") or TITLES.get(plan["steps"][index]["tool"], ""),
+        "INSERT INTO action_executions (task_id, action_id, plan_version, plan_hash, step_index, tool, title, args_json, status, verification, verification_detail, result, approval_id, executed_by, started_at, finished_at) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (task["id"], action_key, version, h, index, plan["steps"][index]["tool"], plan["steps"][index].get("name") or TITLES.get(plan["steps"][index]["tool"], ""),
          json.dumps(plan["steps"][index].get("args", {}), sort_keys=True), status, verification, detail[:600], (result or "")[:600], approval_id, user, started, now_iso()))
     db.commit()
     return cur.lastrowid
@@ -369,29 +487,45 @@ def executions(db, task_id, h=None):
     return db.execute(sql + " ORDER BY id", args).fetchall()
 
 
-def report(rows):
+def report(rows, actions=()):
     """Completed (and verified), unverified and failed actions, kept apart."""
+    def field(r, name, fallback=None):
+        return r[name] if name in r.keys() else fallback
+
     def item(r):
-        return {"step": r["step_index"], "title": r["title"], "tool": r["tool"], "result": r["result"], "status": r["status"], "verification": r["verification"], "detail": r["verification_detail"],
-                "approvalId": r["approval_id"]}
-    acts = [r for r in rows if kind_of(r["tool"]) == "write"]
-    return {"completed": [item(r) for r in acts if r["status"] == "completed" and r["verification"] == "verified"],
-            "unverified": [item(r) for r in acts if r["status"] == "completed" and r["verification"] == "unverified"],
-            "failed": [item(r) for r in acts if r["status"] in ("failed", "blocked") or (r["status"] == "completed" and r["verification"] == "failed")]}
+        return {"actionId": field(r, "action_id"), "step": r["step_index"], "title": field(r, "title", TITLES.get(r["tool"], r["tool"])), "tool": r["tool"], "result": r["result"], "status": r["status"], "verification": r["verification"], "detail": field(r, "verification_detail", field(r, "detail", "")),
+                "approvalId": field(r, "approval_id")}
+    latest = {}
+    for r in rows:
+        latest[r["action_id"] or r["id"]] = r
+    for action in actions:
+        latest[action["action_id"]] = action
+    acts = list(latest.values())
+    return {"completed": [item(r) for r in acts if r["status"] in ("completed", "succeeded") and r["verification"] == "verified"],
+            "successful": [item(r) for r in acts if r["status"] in ("completed", "succeeded") and r["verification"] == "not_applicable"],
+            "unverified": [item(r) for r in acts if r["status"] == "unverified" or (r["status"] == "completed" and r["verification"] == "unverified")],
+            "failed": [item(r) for r in acts if r["status"] in ("failed", "blocked") or (r["status"] == "completed" and r["verification"] == "failed")],
+            "incomplete": [item(r) for r in acts if r["status"] in ("running", "pending")]}
 
 
-def report_text(rows):
-    rep = report(rows)
+def report_text(rows, actions=()):
+    rep = report(rows, actions)
     lines = []
     if rep["completed"]:
         lines.append(f"**Completed and verified ({len(rep['completed'])})**")
         lines += [f"✓ {x['title']}: {x['result']} Verified: {x['detail']}" if x["result"] else f"✓ {x['title']}: {x['detail']}" for x in rep["completed"]]
+    if rep["successful"]:
+        lines.append(f"**Completed ({len(rep['successful'])})**")
+        lines += [f"✓ {x['title']}: {x['result']}" if x["result"] else f"✓ {x['title']}" for x in rep["successful"]]
     if rep["unverified"]:
         lines.append(f"**Done, but could not be verified ({len(rep['unverified'])})**")
         lines += [f"? {x['title']}: {x['result']} Not verified: {x['detail']}" for x in rep["unverified"]]
     if rep["failed"]:
         lines.append(f"**Failed ({len(rep['failed'])})**")
         lines += [f"✗ {x['title']}: {x['detail'] or x['result']}" for x in rep["failed"]]
+    if rep["incomplete"]:
+        lines.append(f"**Incomplete ({len(rep['incomplete'])})**")
+        lines += [f"… {x['title']}: {x['detail'] or 'Execution did not reach a verified result.'}" for x in rep["incomplete"]]
     return "\n".join(lines)
 
 
@@ -445,7 +579,9 @@ def edit_plan(db, task_id, body, user):
     db.execute("UPDATE tasks SET plan_json = ?, ctx_json = ?, status = 'Awaiting review', updated_at = ? WHERE id = ?", (json.dumps(new), json.dumps({"approved": []}), now_iso(), task_id))
     db.execute("DELETE FROM task_steps WHERE task_id = ?", (task_id,))
     for i, s in enumerate(new["steps"]):
-        db.execute("INSERT INTO task_steps (task_id, position, plan_index, state, name, detail) VALUES (?,?,?,?,?,?)", (task_id, i, i, "pending", s["name"], s.get("detail", "")))
+        key = action_id(task_id, h, i)
+        db.execute("INSERT INTO task_steps (task_id, position, plan_index, action_id, state, name, detail) VALUES (?,?,?,?,?,?,?)", (task_id, i, i, key, "pending", s["name"], s.get("detail", "")))
+    initialize_actions(db, task_id, new, version, h)
     stale = db.execute("UPDATE approvals SET status = 'rejected', decided_at = ?, decided_by = 'System', decision_note = ? WHERE task_id = ? AND status = 'pending'",
                        (now_iso(), f"The plan was changed by {user} (now v{version}), so this approval request was withdrawn.", task_id)).rowcount
     db.execute("INSERT INTO task_messages (task_id, role, content, created_at) VALUES (?,?,?,?)",
@@ -500,6 +636,9 @@ def plan_view(db, task):
     live = task["status"] in EDITABLE_STATES
     pre = preflight(db, plan, task["id"]) if live else None
     rows = executions(db, task["id"], task["plan_hash"])
+    actions = db.execute("SELECT a.* FROM agent_actions a WHERE a.task_id = ? AND a.plan_hash = ? "
+                         "AND NOT EXISTS (SELECT 1 FROM task_steps s WHERE s.task_id = a.task_id AND s.plan_index = a.step_index AND s.state = 'skipped')",
+                         (task["id"], task["plan_hash"])).fetchall()
     by_step = {}
     for r in rows:
         by_step[r["step_index"]] = r
@@ -507,12 +646,15 @@ def plan_view(db, task):
                                       for i, s in enumerate(plan["steps"])]
     for s in steps:
         r = by_step.get(s["index"])
-        s["execution"] = {"status": r["status"], "verification": r["verification"], "detail": r["verification_detail"], "result": r["result"], "approvalId": r["approval_id"], "at": r["finished_at"]} if r else None
+        state = next((a for a in actions if a["step_index"] == s["index"]), None)
+        s["actionId"] = action_id(task["id"], task["plan_hash"], s["index"])
+        s["execution"] = ({"actionId": state["action_id"], "status": state["status"], "verification": state["verification"], "detail": state["detail"], "result": state["result"], "attempts": state["attempts"]} if state else
+                          {"actionId": r["action_id"], "status": r["status"], "verification": r["verification"], "detail": r["verification_detail"], "result": r["result"], "approvalId": r["approval_id"], "at": r["finished_at"]} if r else None)
     versions = [{"version": v["version"], "hash": v["hash"], "reason": v["reason"], "by": v["created_by"], "at": v["created_at"]}
                 for v in db.execute("SELECT * FROM action_plans WHERE task_id = ? ORDER BY version", (task["id"],))]
     return {"version": task["plan_version"], "hash": task["plan_hash"], "agent": plan["agent"], "title": plan["title"], "summary": plan.get("summary", ""), "editable": live,
             "awaitingReview": task["status"] == "Awaiting review", "canExecute": pre["canExecute"] if pre else None, "blockedCount": pre["blockedCount"] if pre else 0,
-            "approvalsNeeded": pre["approvalsNeeded"] if pre else [], "steps": steps, "versions": versions, "report": report(rows), "reviewMode": settings.get_all(db)["plan_review"]}
+            "approvalsNeeded": pre["approvalsNeeded"] if pre else [], "steps": steps, "versions": versions, "report": report(rows, actions), "reviewMode": settings.get_all(db)["plan_review"]}
 
 
 def trace(db, task_id):
@@ -526,7 +668,9 @@ def trace(db, task_id):
     approvals = [{"id": a["id"], "step": a["step_index"], "planVersion": a["plan_version"], "planHash": a["plan_hash"], "status": a["status"], "requestedAt": a["requested_at"],
                   "decidedAt": a["decided_at"], "decidedBy": a["decided_by"], "note": a["decision_note"], "risk": a["risk"], "amount": a["amount"]}
                  for a in db.execute("SELECT * FROM approvals WHERE task_id = ? ORDER BY requested_at, id", (task_id,))]
-    execs = [{"id": r["id"], "step": r["step_index"], "tool": r["tool"], "title": r["title"], "planVersion": r["plan_version"], "planHash": r["plan_hash"], "status": r["status"],
+    execs = [{"id": r["id"], "actionId": r["action_id"], "step": r["step_index"], "tool": r["tool"], "title": r["title"], "planVersion": r["plan_version"], "planHash": r["plan_hash"], "status": r["status"],
               "verification": r["verification"], "verificationDetail": r["verification_detail"], "result": r["result"], "approvalId": r["approval_id"], "executedBy": r["executed_by"],
               "startedAt": r["started_at"], "finishedAt": r["finished_at"], "args": json.loads(r["args_json"])} for r in executions(db, task_id)]
-    return {"taskId": task_id, "request": task["request"], "currentVersion": task["plan_version"], "currentHash": task["plan_hash"], "plans": plans, "approvals": approvals, "executions": execs}
+    actions = [{"actionId": r["action_id"], "step": r["step_index"], "tool": r["tool"], "status": r["status"], "attempts": r["attempts"], "verification": r["verification"], "detail": r["detail"], "result": r["result"], "updatedAt": r["updated_at"]}
+               for r in db.execute("SELECT * FROM agent_actions WHERE task_id = ? ORDER BY plan_version, step_index", (task_id,))]
+    return {"taskId": task_id, "request": task["request"], "currentVersion": task["plan_version"], "currentHash": task["plan_hash"], "plans": plans, "approvals": approvals, "executions": execs, "actions": actions}

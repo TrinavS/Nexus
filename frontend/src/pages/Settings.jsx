@@ -15,10 +15,10 @@ const SECTIONS = [
 ]
 
 const NUMBER_FIELDS = [
-  ['refund_review_threshold', 'Refunds above this need a manager', '$', 'Refunds up to this amount run on their own.'],
-  ['refund_high_risk_threshold', 'Refunds above this are marked high risk', '$', 'Must be at least the review amount.'],
+  ['refund_review_threshold', 'Refunds above this need a manager', '₹', 'Refunds up to this amount run on their own.'],
+  ['refund_high_risk_threshold', 'Refunds above this are marked high risk', '₹', 'Must be at least the review amount.'],
   ['discount_limit_pct', 'Discounts above this need a manager', '%', 'Applies to offers and to workflow replies.'],
-  ['invoice_review_threshold', 'Invoices above this need a manager', '$', 'Larger invoices are reviewed before they are issued.'],
+  ['invoice_review_threshold', 'Invoices above this need a manager', '₹', 'Larger invoices are reviewed before they are issued.'],
   ['nba_stale_days_late', 'Days of silence before a Proposal sent or Negotiation lead needs a follow-up', '', 'Next-best-action flags the lead after this many days without contact.'],
   ['nba_stale_days_early', 'Days of silence before an earlier-stage lead needs a follow-up', '', 'Applies to New lead, Qualified and Demo scheduled.'],
 ]
@@ -105,7 +105,7 @@ export default function Settings() {
                     <div className="config-field" key={key}>
                       <label htmlFor={key}>{label.toUpperCase()}</label>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, maxWidth: 260 }}>
-                        <span style={{ color: '#7c8497', fontSize: 11, minWidth: 10 }}>{unit === '$' ? '$' : ''}</span>
+                        <span style={{ color: '#7c8497', fontSize: 11, minWidth: 10 }}>{unit === '₹' ? '₹' : ''}</span>
                         <input id={key} type="number" min={data.limits[key].min} max={data.limits[key].max} value={values[key]} onChange={(e) => setEdits({ ...edits, [key]: e.target.value })} />
                         <span style={{ color: '#7c8497', fontSize: 11 }}>{unit === '%' ? '%' : ''}</span>
                       </div>

@@ -116,7 +116,7 @@ class Analytics(unittest.TestCase):
         self.c.post("/api/billing/simulate/renewal")
         self.assertEqual(self.get()["subscription"]["failedPayments"]["value"], 1)
         self.assertTrue(any("failed payment" in i["text"] for i in self.get()["insights"]))
-        self.c.post("/api/tasks/", json={"text": "Create an invoice for Northstar Studio for $750"})
+        self.c.post("/api/tasks/", json={"text": "Create an invoice for Northstar Studio for ₹750"})
         end = time.time() + 10
         while time.time() < end and not self.c.get("/api/billing/customer-invoices").get_json()["invoices"]:
             time.sleep(0.05)

@@ -4,15 +4,19 @@ import { useApi } from '../../hooks/useApi'
 
 const GROUPS = [
   ['completed', 'Completed and verified', '✓', 'ok'],
-  ['unverified', 'Done, but could not be verified', '?', 'warn'],
+  ['successful', 'Completed', '✓', 'ok'],
+  ['unverified', 'Unverified · needs review', '?', 'warn'],
   ['failed', 'Failed', '✗', 'bad'],
+  ['incomplete', 'Incomplete', '…', 'warn'],
 ]
 const VERIFY = { verified: 'Verified', unverified: 'Not verified', failed: 'Verification failed', not_applicable: 'Nothing to verify' }
 
-// What actually happened, kept apart: verified, unverified, failed.
+// Verified outcomes stay distinct from uncertain, failed, and unfinished actions.
 export function PlanResults({ plan, onTrace }) {
   const r = plan?.report
-  if (!r || r.completed.length + r.unverified.length + r.failed.length === 0) return null
+  if (!r) return null
+  const results = { ...r, successful: r.successful || [], incomplete: r.incomplete || [] }
+  if (results.completed.length + results.successful.length + results.unverified.length + results.failed.length + results.incomplete.length === 0) return null
   return (
     <section className="pr-results" aria-label="Results">
       <div className="pr-res-head">
@@ -22,13 +26,13 @@ export function PlanResults({ plan, onTrace }) {
         </button>
       </div>
       {GROUPS.map(([key, label, icon, tone]) =>
-        r[key].length ? (
+        results[key].length ? (
           <div className={'pr-res ' + tone} key={key}>
-            <b>{icon} {label} ({r[key].length})</b>
-            {r[key].map((x) => (
-              <div key={x.step}>
+            <b>{icon} {label} ({results[key].length})</b>
+            {results[key].map((x) => (
+              <div key={x.actionId || x.step}>
                 <span>{x.title}</span>
-                <small>{key === 'completed' ? x.result : x.detail || x.result}{key === 'completed' && x.detail ? ` · ${x.detail}` : ''}{key === 'unverified' && x.result ? ` (${x.result})` : ''}</small>
+                <small>{key === 'completed' ? `${x.result || ''}${x.detail ? `${x.result ? ' · ' : ''}${x.detail}` : ''}` : key === 'successful' ? x.result || x.detail : x.detail || x.result || 'Execution has not reached a verified result.'}{key === 'unverified' && x.result ? ` (${x.result})` : ''}</small>
               </div>
             ))}
           </div>

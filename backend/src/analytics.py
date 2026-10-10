@@ -334,16 +334,16 @@ def csv_rows(r):
     cents = lambda v: round(v / 100, 2)   # noqa: E731
     return [
         d("Leads", "New leads", L["newLeads"]), d("Leads", "Deals won", L["won"]), d("Leads", "Deals lost", L["lost"]), d("Leads", "Lead to customer rate (%)", L["conversionRate"]),
-        ("Leads", "Average days to win", L["avgDaysToWin"] if L["avgDaysToWin"] is not None else "", ""), ("Leads", "Open pipeline value ($/yr)", L["pipelineValue"], ""),
-        ("Subscription", "Plan", S["plan"], ""), ("Subscription", "MRR ($)", cents(S["mrrCents"]), ""), ("Subscription", "ARR ($)", cents(S["arrCents"]), ""),
-        d("Subscription", "Nexus subscription payments ($)", S["paid"], cents), d("Subscription", "Failed payments", S["failedPayments"]),
-        d("Subscription", "Invoices you issued ($)", S["issued"], cents), d("Subscription", "Invoices you issued (count)", S["invoicesIssued"]), d("Subscription", "Refunded ($)", S["refunded"], cents),
+        ("Leads", "Average days to win", L["avgDaysToWin"] if L["avgDaysToWin"] is not None else "", ""), ("Leads", "Open pipeline value (₹/yr)", L["pipelineValue"], ""),
+        ("Subscription", "Plan", S["plan"], ""), ("Subscription", "MRR (₹)", cents(S["mrrCents"]), ""), ("Subscription", "ARR (₹)", cents(S["arrCents"]), ""),
+        d("Subscription", "Nexus subscription payments (₹)", S["paid"], cents), d("Subscription", "Failed payments", S["failedPayments"]),
+        d("Subscription", "Invoices you issued (₹)", S["issued"], cents), d("Subscription", "Invoices you issued (count)", S["invoicesIssued"]), d("Subscription", "Refunded (₹)", S["refunded"], cents),
         d("Campaigns", "Emails sent", C["sent"]), d("Campaigns", "Open rate (%, simulated)", C["openRate"]), d("Campaigns", "Click rate (%, simulated)", C["clickRate"]), d("Campaigns", "Unsubscribe rate (%, simulated)", C["unsubscribeRate"]),
         d("Workflows", "Runs", W["runs"]), d("Workflows", "Success rate (%)", W["successRate"]), d("Workflows", "Failed runs", W["failed"]),
         ("Workflows", "Retries", W["retries"], ""), d("Workflows", "Agent tasks", W["tasks"]["total"]), d("Workflows", "Hours saved (estimate)", W["hoursSaved"]),
         ("Approvals", "Requested", W["approvals"]["requested"], ""), ("Approvals", "Approved", W["approvals"]["approved"], ""), ("Approvals", "Rejected", W["approvals"]["rejected"], ""),
         d("Inbox", "New conversations", I["conversations"]), d("Inbox", "Resolved", I["resolved"]), d("Inbox", "First reply (minutes)", I["firstResponseMin"]),
-        d("Orders", "Paid revenue ($)", O["revenue"]), d("Orders", "Orders", O["orders"]), ("Orders", "Revenue from campaigns ($)", O["attributedRevenue"], ""),
-        ("Orders", "Refunded ($)", O["refunded"], ""), ("Orders", "Pending payment ($)", O["pending"], ""),
+        d("Orders", "Paid revenue (₹)", O["revenue"]), d("Orders", "Orders", O["orders"]), ("Orders", "Revenue from campaigns (₹)", O["attributedRevenue"], ""),
+        ("Orders", "Refunded (₹)", O["refunded"], ""), ("Orders", "Pending payment (₹)", O["pending"], ""),
         d("Webinars", "Registrations", V["registrations"]), d("Webinars", "Attendance rate (%)", V["attendanceRate"]),
     ]

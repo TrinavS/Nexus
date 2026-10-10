@@ -44,7 +44,8 @@ CREATE TABLE IF NOT EXISTS task_steps (
     task_id  TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
     position INTEGER NOT NULL,
     plan_index INTEGER,              -- index into the plan; NULL for system steps (e.g. human approval)
-    state    TEXT NOT NULL,          -- done | live | pending | failed | skipped
+    action_id TEXT,                  -- stable identity for this logical action across retries
+    state    TEXT NOT NULL,          -- done | live | pending | failed | unverified | skipped
     name     TEXT NOT NULL,
     detail   TEXT NOT NULL DEFAULT '',
     at       TEXT,
@@ -141,9 +142,11 @@ CREATE TABLE IF NOT EXISTS contacts (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     last_contacted_at TEXT,
-    marketing_opt_out INTEGER NOT NULL DEFAULT 0        -- unsubscribed from marketing email: never sent a campaign
+    marketing_opt_out INTEGER NOT NULL DEFAULT 0,       -- unsubscribed from marketing email: never sent a campaign
+    action_id TEXT                                      -- idempotency key for an agent-created contact
 );
 CREATE INDEX IF NOT EXISTS idx_contacts_company ON contacts(company COLLATE NOCASE);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_contacts_action ON contacts(action_id) WHERE action_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS crm_activities (
     id         INTEGER PRIMARY KEY,
@@ -182,8 +185,10 @@ CREATE TABLE IF NOT EXISTS campaigns (
     updated_at   TEXT NOT NULL,
     launched_at  TEXT,
     completed_at TEXT,
-    origin_task_id TEXT
+    origin_task_id TEXT,
+    action_id TEXT
 );
+CREATE UNIQUE INDEX IF NOT EXISTS idx_campaigns_action ON campaigns(action_id) WHERE action_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS enrollments (
     id           INTEGER PRIMARY KEY,
@@ -233,8 +238,10 @@ CREATE TABLE IF NOT EXISTS webinars (
     published_at TEXT,
     started_at   TEXT,
     ended_at     TEXT,
-    origin_task_id TEXT
+    origin_task_id TEXT,
+    action_id TEXT
 );
+CREATE UNIQUE INDEX IF NOT EXISTS idx_webinars_action ON webinars(action_id) WHERE action_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS webinar_registrants (
     id           INTEGER PRIMARY KEY,
@@ -310,8 +317,10 @@ CREATE TABLE IF NOT EXISTS customer_invoices (         -- invoices the workspace
     status       TEXT NOT NULL DEFAULT 'issued',       -- issued | refunded
     created_by   TEXT NOT NULL,
     created_at   TEXT NOT NULL,
-    task_id      TEXT
+    task_id      TEXT,
+    action_id    TEXT
 );
+CREATE UNIQUE INDEX IF NOT EXISTS idx_customer_invoices_action ON customer_invoices(action_id) WHERE action_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS workflow_runs (             -- one execution of an automation (the original inquiry workflows keep using `tasks`)
     id           INTEGER PRIMARY KEY,
@@ -394,8 +403,10 @@ CREATE TABLE IF NOT EXISTS team_tasks (
     source      TEXT NOT NULL DEFAULT 'Manual',
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL,
-    completed_at TEXT
+    completed_at TEXT,
+    action_id   TEXT
 );
+CREATE UNIQUE INDEX IF NOT EXISTS idx_team_tasks_action ON team_tasks(action_id) WHERE action_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_team_tasks_status ON team_tasks(status, due_at);
 CREATE INDEX IF NOT EXISTS idx_team_tasks_assignee ON team_tasks(assignee_id, status);
 CREATE INDEX IF NOT EXISTS idx_team_tasks_contact ON team_tasks(contact_id, status);
@@ -457,6 +468,7 @@ CREATE TABLE IF NOT EXISTS action_plans (              -- every version of every
 
 CREATE TABLE IF NOT EXISTS action_executions (         -- what actually happened, step by step, tied to the plan version and approval it ran under
     id          INTEGER PRIMARY KEY,
+    action_id   TEXT,
     task_id     TEXT NOT NULL,
     plan_version INTEGER NOT NULL,
     plan_hash   TEXT NOT NULL,
@@ -464,7 +476,7 @@ CREATE TABLE IF NOT EXISTS action_executions (         -- what actually happened
     tool        TEXT NOT NULL,
     title       TEXT NOT NULL,
     args_json   TEXT NOT NULL,
-    status      TEXT NOT NULL,                        -- completed | failed | blocked
+    status      TEXT NOT NULL,                        -- running | completed | failed | blocked | unverified
     verification TEXT NOT NULL,                       -- verified | unverified | failed | not_applicable
     verification_detail TEXT NOT NULL DEFAULT '',
     result      TEXT NOT NULL DEFAULT '',
@@ -475,6 +487,25 @@ CREATE TABLE IF NOT EXISTS action_executions (         -- what actually happened
 );
 CREATE INDEX IF NOT EXISTS idx_exec_task ON action_executions(task_id, id);
 CREATE INDEX IF NOT EXISTS idx_exec_tool ON action_executions(tool, finished_at);
+
+CREATE TABLE IF NOT EXISTS agent_actions (
+    action_id   TEXT PRIMARY KEY,
+    task_id     TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    plan_version INTEGER NOT NULL,
+    plan_hash   TEXT NOT NULL,
+    step_index  INTEGER NOT NULL,
+    tool        TEXT NOT NULL,
+    args_json   TEXT NOT NULL,
+    status      TEXT NOT NULL CHECK (status IN ('pending','running','succeeded','failed','unverified')),
+    attempts    INTEGER NOT NULL DEFAULT 0,
+    verification TEXT NOT NULL DEFAULT 'not_applicable',
+    detail      TEXT NOT NULL DEFAULT '',
+    result      TEXT NOT NULL DEFAULT '',
+    started_at  TEXT,
+    finished_at TEXT,
+    updated_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_agent_actions_task ON agent_actions(task_id, step_index);
 
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
@@ -694,12 +725,19 @@ MIGRATIONS = [
     ("workflows", "trigger_event", "TEXT"),
     ("workflows", "next_run_at", "TEXT"),
     ("task_steps", "attempt", "INTEGER NOT NULL DEFAULT 1"),
+    ("task_steps", "action_id", "TEXT"),
     ("task_steps", "retry_safe", "INTEGER NOT NULL DEFAULT 0"),
     ("task_steps", "started_at", "TEXT"),
     ("task_steps", "finished_at", "TEXT"),
     ("campaigns", "origin_task_id", "TEXT"),
+    ("campaigns", "action_id", "TEXT"),
     ("webinars", "origin_task_id", "TEXT"),
+    ("webinars", "action_id", "TEXT"),
+    ("contacts", "action_id", "TEXT"),
+    ("customer_invoices", "action_id", "TEXT"),
     ("team_tasks", "contact_id", "INTEGER REFERENCES contacts(id) ON DELETE SET NULL"),
+    ("team_tasks", "action_id", "TEXT"),
+    ("action_executions", "action_id", "TEXT"),
 ]
 
 

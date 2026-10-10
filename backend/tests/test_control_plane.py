@@ -82,7 +82,7 @@ class Review(Base):
         self.assertTrue(any(e["action"] == "Plan awaiting review" for e in self.audit("Plan awaiting")))
 
     def test_the_review_shows_the_actions_targets_expected_outcomes_and_checks(self):
-        t = self.ask("Create an invoice for Northstar Studio for $750")
+        t = self.ask("Create an invoice for Northstar Studio for ₹750")
         p = t["plan"]
         self.assertEqual((p["version"], p["awaitingReview"], p["editable"], p["canExecute"]), (1, True, True, True))
         self.assertEqual(len(p["hash"]), 64)
@@ -169,7 +169,7 @@ class Preflight(Base):
                                        ("Offer", "send_discount_offer", {"customer": "Acme", "discount_pct": 150}), ("Event", "create_event", {})))
         msgs = {s["tool"]: next((c["message"] for c in s["checks"] if c["name"] == "Required data" and c["status"] == "block"), None) for s in t["plan"]["steps"]}
         self.assertEqual(msgs["create_contact"], "A contact needs a name.")
-        self.assertEqual(msgs["create_invoice"], "An invoice needs an amount above $0.")
+        self.assertEqual(msgs["create_invoice"], "An invoice needs an amount above ₹0.")
         self.assertEqual(msgs["send_discount_offer"], "The discount must be between 1% and 100%.")
         self.assertEqual(msgs["create_event"], "The event needs a title.")
         self.assertFalse(t["plan"]["canExecute"])
@@ -177,13 +177,13 @@ class Preflight(Base):
     def test_a_switched_off_connector_blocks_the_step(self):
         stripe = next(i for i in self.get("/api/integrations")["integrations"] if i["name"] == "Stripe Test Mode")
         self.c.put(f"/api/integrations/{stripe['id']}", json={"connected": False})
-        t = self.ask("Create an invoice for Northstar Studio for $750")
+        t = self.ask("Create an invoice for Northstar Studio for ₹750")
         self.assertEqual(next(c for c in t["plan"]["steps"][0]["checks"] if c["name"] == "Integration")["status"], "block")
         self.assertFalse(t["plan"]["canExecute"])
 
     def test_the_admin_can_switch_an_action_off_for_agents(self):
         self.settings(blocked_tools=["create_invoice"])
-        t = self.ask("Create an invoice for Northstar Studio for $750")
+        t = self.ask("Create an invoice for Northstar Studio for ₹750")
         perm = next(c for c in t["plan"]["steps"][0]["checks"] if c["name"] == "Permission")
         self.assertEqual((perm["status"], t["plan"]["canExecute"]), ("block", False))
         self.assertIn("switched off for AI agents", perm["message"])
@@ -193,8 +193,8 @@ class Preflight(Base):
         self.assertEqual(self.c.put("/api/settings", json={"sensitive_tools": ["create_invoice"]}).status_code, 400)       # can't be both blocked and sensitive
 
     def test_the_same_invoice_twice_and_the_same_refund_twice_are_caught(self):
-        self.run_plan(self.ask("Create an invoice for Northstar Studio for $750"))
-        again = self.ask("Create an invoice for Northstar Studio for $750")
+        self.run_plan(self.ask("Create an invoice for Northstar Studio for ₹750"))
+        again = self.ask("Create an invoice for Northstar Studio for ₹750")
         self.assertEqual(again["plan"]["steps"][0]["checks"][3]["status"], "block")
         self.assertIn("same customer and amount", again["plan"]["steps"][0]["checks"][3]["message"])
         self.assertEqual(len(self.invoices()), 1)
@@ -217,7 +217,7 @@ class Preflight(Base):
 
 class Approval(Base):
     def big_invoice(self):
-        return self.ask("Create an invoice for Northstar Studio for $9,000")
+        return self.ask("Create an invoice for Northstar Studio for ₹9,000")
 
     def test_sensitive_steps_still_pause_after_the_plan_is_authorised_and_the_approval_names_the_plan(self):
         t = self.big_invoice()
@@ -312,7 +312,7 @@ class Approval(Base):
 
 class EditingPlans(Base):
     def test_edit_rules(self):
-        t = self.ask("Create an invoice for Northstar Studio for $750")
+        t = self.ask("Create an invoice for Northstar Studio for ₹750")
         url = f"/api/tasks/{t['id']}/plan"
         for body in ({}, {"steps": [{"index": 5, "args": {"amount": 1}}]}, {"steps": [{"index": 0, "args": "x"}]}, {"remove": [0]}, {"remove": [9]}):
             self.assertEqual(self.c.patch(url, json=body).status_code, 400, body)

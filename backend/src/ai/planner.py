@@ -261,7 +261,7 @@ def fallback_plan(text, history=""):
     inv = re.search(r"inv-\d+", t)
     invoice_id = inv.group(0).upper() if inv else None
     sku = _sku(text)
-    amount = _num(text, r"\$\s?([\d,]+(?:\.\d+)?)")
+    amount = _num(text, r"₹\s?([\d,]+(?:\.\d+)?)")
     customer = None
     m = re.search(r"(?:for|to)\s+([A-Z][\w&'.-]*(?:\s+[A-Z][\w&'.-]*)*)", text)
     if m:

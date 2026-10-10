@@ -61,7 +61,7 @@ def _pct(now_value, before):
 
 
 def _money(v):
-    return f"${v:,.0f}"
+    return f"₹{v:,.0f}"
 
 
 def trajectory(db, months=6):

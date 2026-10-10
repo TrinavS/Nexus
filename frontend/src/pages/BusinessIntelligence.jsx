@@ -11,7 +11,7 @@ import { useApi } from '../hooks/useApi'
 const CRM_STAGES = ['New lead', 'Qualified', 'Demo scheduled', 'Proposal sent', 'Negotiation', 'Customer', 'Lost']
 
 const orderTotal = (order) => (order.items || []).reduce((sum, item) => sum + Number(item.price || 0) * Number(item.qty || 0), 0)
-const money = (value) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(Number(value) || 0)
+const money = (value) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(value) || 0)
 const percent = (value) => Number.isFinite(value) ? Number(value).toFixed(1) + '%' : '—'
 
 function Bar({ value, max, color = 'violet' }) {
@@ -164,7 +164,7 @@ export default function BusinessIntelligence() {
       </div>
 
       <div className="metrics bi-metrics">
-        <Metric label="Paid order revenue" value={money(revenue)} note={paidOrders.length + ' paid orders · all recorded dates'} icon="dollar" />
+        <Metric label="Paid order revenue" value={money(revenue)} note={paidOrders.length + ' paid orders · all recorded dates'} icon="rupee" />
         <Metric label="Monthly recurring revenue" value={money(mrr)} note={currentAccounts.length + ' CRM customers with annual plans' } icon="refresh" />
         <Metric label="Annual recurring revenue" value={money(arr)} note="From priced CRM customer plans" icon="chart" />
         <Metric label="CRM churn proxy" value={churnRate == null ? '—' : percent(churnRate)} note={lostAccounts.length + ' lost of ' + paidPlanContacts.length + ' plan accounts · lifetime share'} icon="undo" />

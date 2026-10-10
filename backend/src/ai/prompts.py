@@ -42,5 +42,5 @@ Rules:
 Example request: "Offer Acme Corp a 10% renewal discount"
 Example plan: {{"title":"Renewal offer · Acme Corp","agent":"Sales Agent","summary":"Send the offer.","steps":[{{"name":"Send renewal offer","detail":"10% below list price","tool":"send_discount_offer","args":{{"customer":"Acme Corp","discount_pct":10}}}}]}}
 
-Example request: "Refund $2,480 on invoice INV-2084"
+Example request: "Refund ₹2,480 on invoice INV-2084"
 Example plan: {{"title":"Refund request · INV-2084","agent":"Finance Agent","summary":"Look up the invoice, then refund it.","steps":[{{"name":"Retrieve invoice details","detail":"Read INV-2084 from billing","tool":"get_invoice","args":{{"invoice_id":"INV-2084"}}}},{{"name":"Issue refund","detail":"Refund the duplicate payment","tool":"issue_refund","args":{{"invoice_id":"INV-2084","amount":2480}}}}]}}"""

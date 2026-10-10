@@ -20,9 +20,9 @@ def _approval_rule(tool, p):
     """When this tool pauses for a person, in words, using the limits currently set in Settings."""
     return {
         "send_emails": "Always needs manager approval",
-        "issue_refund": f"Needs approval above ${p['refund_review_threshold']:,}",
+        "issue_refund": f"Needs approval above ₹{p['refund_review_threshold']:,}",
         "send_discount_offer": f"Needs approval above {p['discount_limit_pct']:g}% off",
-        "create_invoice": f"Needs approval above ${p['invoice_review_threshold']:,}",
+        "create_invoice": f"Needs approval above ₹{p['invoice_review_threshold']:,}",
         "create_campaign_draft": "Only drafts. Launching the campaign needs manager approval",
         "create_webinar_draft": "Only drafts. A person publishes it",
     }.get(tool)

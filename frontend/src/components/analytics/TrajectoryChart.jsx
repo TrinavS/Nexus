@@ -6,8 +6,8 @@ import { useApi } from '../../hooks/useApi'
 const C = { invoices: '#2a78d6', orders: '#eb6834', open: '#1baf7a', weighted: '#eda100', forecast: '#6f7686' }
 const INK = '#52514e'
 const GRID = '#eceef3'
-const money = (v) => '$' + Math.round(v || 0).toLocaleString()
-const short = (v) => (Math.abs(v) >= 1000 ? '$' + +(v / 1000).toFixed(1) + 'k' : '$' + Math.round(v))
+const money = (v) => '₹' + Math.round(v || 0).toLocaleString('en-IN')
+const short = (v) => (Math.abs(v) >= 1000 ? '₹' + +(v / 1000).toFixed(1) + 'k' : '₹' + Math.round(v))
 
 function Key({ color, label, hatch, line }) {
   return (

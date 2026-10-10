@@ -210,7 +210,7 @@ class Executing(Base):
         from backend.src.automation.catalog import compare
         for left, op, right, want in [("10", ">", "9", True), ("10", "<", "9", False), ("abc", "==", "ABC", True), ("1.0", "==", "1", True), ("a", "!=", "b", True),
                                       ("Hello", "contains", "ell", True), ("Hello", "not_contains", "xyz", True), ("Hello", "starts_with", "he", True),
-                                      ("", "is_empty", "", True), ("x", "is_not_empty", "", True), ("abc", ">", "1", False), ("", ">", "1", False), ("$1,200", ">", "1000", False)]:
+                                      ("", "is_empty", "", True), ("x", "is_not_empty", "", True), ("abc", ">", "1", False), ("", ">", "1", False), ("₹1,200", ">", "1000", False)]:
             self.assertEqual(compare(left, op, right), want, (left, op, right))
 
     def test_delay_waits_then_continues_after_the_time_passes(self):
@@ -309,7 +309,7 @@ class Executing(Base):
                  act("s", "crm.update_stage", {"contact": "{{steps.c.contact_id}}", "stage": "Qualified"}),
                  act("o", "crm.set_owner", {"contact": "zed@hall.example", "owner": "Maya Patel"}),
                  act("n", "crm.add_note", {"contact": "{{steps.c.contact_id}}", "note": "Hello"}),
-                 act("i", "billing.create_invoice", {"customer": "Hall Co", "amount": "$750"}),
+                 act("i", "billing.create_invoice", {"customer": "Hall Co", "amount": "₹750"}),
                  act("m", "marketing.create_campaign", {"goal": "Win back quiet leads", "stage": "Qualified"}),
                  act("w", "webinars.create_draft", {"topic": "Reporting"}),
                  act("d", "reports.digest")]
@@ -402,7 +402,7 @@ class Approvals(Base):
         self.assertEqual((big["status"], big["waitingFor"]), ("waiting", "approval"))
         self.assertEqual(len(self.get("/api/billing/customer-invoices")["invoices"]), 1)            # nothing issued yet
         apr = self.get("/api/approvals/?status=pending")["approvals"][0]
-        self.assertEqual((apr["risk"], apr["amount"]), ("Medium", "$9,000.00"))
+        self.assertEqual((apr["risk"], apr["amount"]), ("Medium", "₹9,000.00"))
         self.c.post(f"/api/approvals/{apr['id']}/approve")
         self.assertEqual(self.show_run(big["id"])["status"], "completed")
         self.assertEqual(self.get("/api/billing/customer-invoices")["totalCents"], 40000 + 900000)
@@ -448,7 +448,7 @@ class Triggers(Base):
         w = self.post("/api/webinars/", title="Reporting", description="How teams use the dashboard.", agenda="- Intro\n- Demo", startAt=(datetime.now() + timedelta(days=7)).replace(microsecond=0).isoformat(), durationMin=45, capacity=5).get_json()
         self.post(f"/api/webinars/{w['id']}/publish")
         self.post(f"/api/public/webinars/{w['slug']}/register", name="Ada", email="ada@x.example")
-        self.post("/api/tasks/", text="Create an invoice for Northstar Studio for $750")       # by the AI agent, in the background
+        self.post("/api/tasks/", text="Create an invoice for Northstar Studio for ₹750")       # by the AI agent, in the background
         end = time.time() + 10
         while time.time() < end and "invoice.created" not in {n["title"] for n in self.notifications()}:
             time.sleep(0.05)

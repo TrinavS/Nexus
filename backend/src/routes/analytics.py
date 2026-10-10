@@ -59,7 +59,7 @@ def _fallback(metrics):
     if not recommendations:
         recommendations.append("Keep tracking paid orders, CRM plan changes and campaign attribution to strengthen trend comparisons.")
     summary = (
-        "Recorded paid order revenue is USD " + format(revenue, ",.2f") +
+        "Recorded paid order revenue is ₹" + format(revenue, ",.2f") +
         ". The workspace has " + str(int(customers)) + " CRM customers and " +
         str(int(campaigns)) + " marketing campaigns."
     )

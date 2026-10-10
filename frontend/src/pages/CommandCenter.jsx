@@ -17,7 +17,7 @@ import Rich from '../utils/rich'
 const SETTLED = ['Completed', 'Failed', 'Awaiting approval', 'Awaiting review', 'Rejected']
 const agentIcons = {
   'Sales Agent': 'users',
-  'Finance Agent': 'dollar',
+  'Finance Agent': 'rupee',
   'Procurement Agent': 'file',
   'Scheduling Agent': 'calendar',
 }
@@ -27,7 +27,7 @@ const examples = [
   'What is our billing usage this period?',
   'Are there any urgent conversations in the inbox?',
   'Add a contact Jane Doe from Acme Corp jane@acme.example',
-  'Create an invoice for Northstar Studio for $750',
+  'Create an invoice for Northstar Studio for ₹750',
   'Check the contacts in Proposal sent and draft a campaign for them',
   'Plan a webinar about our reporting dashboard',
   'Follow up with last week’s leads',
@@ -57,13 +57,13 @@ function Timeline({ steps, awaiting }) {
         const cls = s.state === 'done' ? 'done' : s.state === 'live' ? 'live' : s.state
         return (
           <div className={'timeline-step ' + cls} key={s.id ?? i}>
-            <div className="step-dot">{s.state === 'done' ? <Icon name="check" size={9} /> : null}</div>
+            <div className="step-dot">{s.state === 'done' ? <Icon name="check" size={9} /> : s.state === 'unverified' ? <Icon name="shield" size={9} /> : null}</div>
             <div className="step-text">
               <div className="step-name">{s.name}{s.attempt > 1 ? <span className="trace-attempt">Attempt {s.attempt}</span> : null}</div>
               <div className="step-detail">{s.detail}</div>
               {awaiting && s.state === 'live' ? <div className="step-state">Needs your review</div> : null}
             </div>
-            <span className="step-time">{s.state === 'skipped' ? 'Skipped' : s.state === 'failed' ? 'Failed' : s.time}</span>
+            <span className="step-time">{s.state === 'skipped' ? 'Skipped' : s.state === 'failed' ? 'Failed' : s.state === 'unverified' ? 'Needs verification' : s.time}</span>
           </div>
         )
       })}

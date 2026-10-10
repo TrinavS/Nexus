@@ -78,12 +78,19 @@ def get_task(task_id):
         abort(404, "Task not found")
     steps = db.execute("SELECT * FROM task_steps WHERE task_id = ? ORDER BY position, id", (task_id,)).fetchall()
     messages = db.execute("SELECT * FROM task_messages WHERE task_id = ? ORDER BY id", (task_id,)).fetchall()
-    failed = db.execute("SELECT * FROM task_steps WHERE task_id = ? AND state = 'failed' AND plan_index IS NOT NULL ORDER BY id DESC LIMIT 1", (task_id,)).fetchone()
+    failed = db.execute("SELECT s.* FROM task_steps s WHERE s.task_id = ? AND s.plan_index IS NOT NULL "
+                        "AND s.id = (SELECT MAX(n.id) FROM task_steps n WHERE n.task_id=s.task_id AND n.plan_index=s.plan_index) "
+                        "AND s.state IN ('failed','unverified','live','pending') ORDER BY s.plan_index LIMIT 1", (task_id,)).fetchone()
     retry_available = False
-    if row["status"] == "Failed" and failed and row["plan_json"] and not row["workflow_id"]:
+    action = db.execute("SELECT * FROM agent_actions WHERE action_id = ?", (failed["action_id"],)).fetchone() if failed and failed["action_id"] else None
+    if failed and row["plan_json"] and not row["workflow_id"] and failed["state"] == "failed" and row["status"] == "Failed":
         plan = json.loads(row["plan_json"])
         tool = plan["steps"][failed["plan_index"]]["tool"]
         retry_available = bool(failed["retry_safe"] or tool in SAFE_RETRY_TOOLS)
+    elif failed and failed["state"] == "live" and row["status"] == "In Progress" and action and control.action_stale(action):
+        retry_available = True
+    elif failed and failed["state"] == "pending" and row["status"] == "In Progress" and action and action["status"] == "pending" and control.action_stale(action):
+        retry_available = True
     return {
         **serialize_task(row),
         "request": row["request"],
@@ -99,6 +106,8 @@ def get_task(task_id):
             {
                 "id": s["id"],
                 "state": s["state"],
+                "actionId": s["action_id"],
+                "actionStatus": (db.execute("SELECT status FROM agent_actions WHERE action_id = ?", (s["action_id"],)).fetchone() or {"status": None})["status"] if s["action_id"] else None,
                 "name": s["name"],
                 "detail": s["detail"],
                 "attempt": s["attempt"],

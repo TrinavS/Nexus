@@ -53,7 +53,7 @@ def _run(app, task_id, mode, approved=True, decided_by="", start=0):
         elif mode == "exec":
             _execute(db, app, task_id, 0)
         elif mode == "retry":
-            _execute(db, app, task_id, start)
+            _execute(db, app, task_id, start, recover_running=True)
         else:
             _resume(db, app, task_id, approved, decided_by)
     except Exception as e:  # last resort: never leave a task spinning forever
@@ -105,7 +105,10 @@ def _fail(db, task_id, message, failure=None):
             failure = (live["name"], live["attempt"])
     db.execute("UPDATE task_steps SET state = 'failed', at = ?, finished_at = ? WHERE task_id = ? AND state = 'live'", (now, now, task_id))
     _status(db, task_id, "Failed")
-    done = control.report_text(control.executions(db, task_id, task["plan_hash"])) if task["plan_hash"] else ""
+    action_rows = db.execute("SELECT a.* FROM agent_actions a WHERE a.task_id = ? AND a.plan_hash = ? "
+                             "AND NOT EXISTS (SELECT 1 FROM task_steps s WHERE s.task_id=a.task_id AND s.plan_index=a.step_index AND s.state='skipped')",
+                             (task_id, task["plan_hash"])).fetchall() if task["plan_hash"] else []
+    done = control.report_text(control.executions(db, task_id, task["plan_hash"]), action_rows) if task["plan_hash"] else ""
     _say(db, task_id, f"**I couldn’t finish this task.**\n{message}" + (f"\n\nWhat happened before it stopped:\n{done}" if done else ""))
     if failure:
         _audit(db, task_id, agent, agent, "Task step failed", failure[0], "Failed",
@@ -128,6 +131,7 @@ def _plan(db, app, task_id):
     install_plan(db, task_id, plan, source)
     if not plan.get("workflow_id"):
         version, h = control.save_version(db, task_id, plan, task["created_by"], "planned")
+        control.initialize_actions(db, task_id, plan, version, h)
         _audit(db, task_id, "Control plane", plan["agent"], "Plan recorded", plan["title"], "Success", f"plan v{version} #{h[:8]} · {len(plan['steps'])} step(s) · {sum(1 for x in plan['steps'] if control.kind_of(x['tool']) == 'write')} change(s) proposed", "file", "system")
         if control.needs_review(db, _task(db, task_id), plan):
             pre = control.preflight(db, plan, task_id)
@@ -156,8 +160,9 @@ def install_plan(db, task_id, plan, source, ctx=None, intro=None):
     db.execute("UPDATE tasks SET agent_id = ?, name = ?, plan_json = ?, ctx_json = ?, updated_at = ? WHERE id = ?",
                (agent_id, plan["title"], json.dumps(plan), json.dumps(ctx or {"approved": []}), now_iso(), task_id))
     for i, s in enumerate(plan["steps"]):
-        db.execute("INSERT INTO task_steps (task_id, position, plan_index, state, name, detail) VALUES (?,?,?,?,?,?)",
-                   (task_id, i, i, "pending", s["name"], s["detail"]))
+        key = None if plan.get("workflow_id") else control.action_id(task_id, control.plan_hash(plan), i)
+        db.execute("INSERT INTO task_steps (task_id, position, plan_index, action_id, state, name, detail) VALUES (?,?,?,?,?,?,?)",
+                   (task_id, i, i, key, "pending", s["name"], s["detail"]))
     db.commit()
 
     n = len(plan["steps"])
@@ -176,7 +181,7 @@ def _chat_only(plan):
     return all(s["tool"] in CHAT_TOOLS or s["tool"] in READ_TOOLS for s in plan["steps"])   # answering, not acting: the answer is the output
 
 
-def _execute(db, app, task_id, start):
+def _execute(db, app, task_id, start, recover_running=False):
     task = _task(db, task_id)
     agent = _agent_of(task)
     plan = json.loads(task["plan_json"])
@@ -199,6 +204,45 @@ def _execute(db, app, task_id, start):
         s = steps[i]
         if i in ctx.get("skipped", []):
             continue
+
+        action_key = control.action_id(task_id, h, i) if governed else None
+        if action_key:
+            ctx["action_id"] = action_key
+            prior = db.execute("SELECT * FROM agent_actions WHERE action_id = ?", (action_key,)).fetchone()
+            step_row = db.execute("SELECT id, attempt FROM task_steps WHERE task_id = ? AND plan_index = ? ORDER BY id DESC LIMIT 1", (task_id, i)).fetchone()
+            if prior and prior["status"] == "succeeded":
+                db.execute("UPDATE task_steps SET state='done', detail=?, at=?, finished_at=? WHERE id=?",
+                           (prior["result"] or prior["detail"], now_iso(), prior["finished_at"] or now_iso(), step_row["id"]))
+                db.commit()
+                continue
+            if prior and prior["status"] == "running":
+                if not recover_running:
+                    return  # another executor owns the atomic action claim
+                vstatus, vdetail = control.verify(db, s["tool"], s.get("args", {}), ctx, task_id)
+                if vstatus == "verified":
+                    result = prior["result"] or "Recovered the saved result from the prior attempt."
+                    control.finish_action(db, action_key, "succeeded", vstatus, vdetail, result)
+                    control.record(db, task, plan, version, h, i, "completed", vstatus, f"Recovered after interruption: {vdetail}", result, None, authorised, prior["started_at"] or now_iso(), action_key)
+                    db.execute("UPDATE task_steps SET state='done', detail=?, at=?, finished_at=? WHERE id=?",
+                               (result + f" ✓ Verified: {vdetail}", now_iso(), now_iso(), step_row["id"]))
+                    _audit(db, task_id, agent, agent, "Recovered verified action", s["name"], "Success", f"Attempt {prior['attempts']} · existing saved record verified · {vdetail}", _tool(s["tool"]).icon, audit.tool_category(s["tool"]))
+                    _save_ctx(db, task_id, ctx)
+                    continue
+                action_state = "failed" if vstatus == "failed" else "unverified"
+                detail = (f"The saved result does not match the plan. {vdetail}" if vstatus == "failed" else
+                          f"Execution was interrupted and its outcome is uncertain. {vdetail or 'The expected saved record could not be confirmed.'}")
+                control.finish_action(db, action_key, action_state, vstatus, detail, prior["result"])
+                control.record(db, task, plan, version, h, i, action_state, vstatus, detail, prior["result"], None, authorised, prior["started_at"] or now_iso(), action_key)
+                db.execute("UPDATE task_steps SET state=?, detail=?, at=?, finished_at=?, retry_safe=0 WHERE id=?",
+                           (action_state, detail, now_iso(), now_iso(), step_row["id"]))
+                _save_ctx(db, task_id, ctx)
+                return _fail(db, task_id, f"“{s['name']}” needs review. {detail}", (s["name"], step_row["attempt"]))
+            if prior and prior["status"] == "unverified":
+                detail = prior["detail"] or "The prior attempt could not be verified; it was not repeated."
+                db.execute("UPDATE task_steps SET state='unverified', detail=?, at=?, finished_at=?, retry_safe=0 WHERE id=?",
+                           (detail, now_iso(), now_iso(), step_row["id"]))
+                db.commit()
+                return _fail(db, task_id, f"“{s['name']}” needs review. {detail}", (s["name"], step_row["attempt"]))
 
         if s["tool"] not in allowed:
             row = db.execute("SELECT id, attempt FROM task_steps WHERE task_id = ? AND plan_index = ? ORDER BY id DESC LIMIT 1", (task_id, i)).fetchone()
@@ -239,6 +283,27 @@ def _execute(db, app, task_id, start):
         started = now_iso()
         db.execute("UPDATE task_steps SET state = 'live', started_at = ?, at = ?, retry_safe = 0 WHERE id = ?", (started, started, row["id"]))
         db.commit()
+        action_attempt = row["attempt"]
+        if action_key:
+            claim = control.claim_action(db, action_key, task_id, version, h, i, s, retry_safe=s["tool"] in SAFE_RETRY_TOOLS)
+            if claim["state"] == "succeeded":
+                existing = claim["row"]
+                db.execute("UPDATE task_steps SET state='done', detail=?, at=?, finished_at=? WHERE id=?",
+                           (existing["result"] or existing["detail"], now_iso(), existing["finished_at"] or now_iso(), row["id"]))
+                db.commit()
+                continue
+            if claim["state"] != "claimed":
+                if claim["state"] == "running":
+                    return
+                failed_row = claim.get("row")
+                detail = failed_row["detail"] if failed_row else ""
+                message = detail or f"This action is {claim['state']} and cannot be repeated safely."
+                db.execute("UPDATE task_steps SET state=?, detail=?, at=?, finished_at=? WHERE id=?",
+                           ("unverified" if claim["state"] == "unverified" else "failed", message, now_iso(), now_iso(), row["id"]))
+                db.commit()
+                return _fail(db, task_id, message, (s["name"], row["attempt"]))
+            action_attempt = claim["attempt"]
+            control.record(db, task, plan, version, h, i, "running", "not_applicable", f"Attempt {action_attempt} claimed for execution.", "", None, authorised, started, action_key)
         time.sleep(app.config["STEP_DELAY"])
 
         try:
@@ -247,19 +312,34 @@ def _execute(db, app, task_id, start):
         except Exception as e:
             message = getattr(e, "description", None) or str(e)   # an HTTPException's `str` includes "402 Payment Required:"
             finished = now_iso()
+            state = "unverified" if governed and control.kind_of(s["tool"]) == "write" else "failed"
             if governed:
-                control.record(db, task, plan, version, h, i, "failed", "not_applicable", message, "", None, authorised, started)
-            db.execute("UPDATE task_steps SET state = 'failed', detail = ?, at = ?, finished_at = ?, retry_safe = ? WHERE id = ?",
-                       (message, finished, finished, int(s["tool"] in SAFE_RETRY_TOOLS), row["id"]))
+                control.finish_action(db, action_key, state, "unverified" if state == "unverified" else "not_applicable", message)
+                control.record(db, task, plan, version, h, i, state, "unverified" if state == "unverified" else "not_applicable", message, "", None, authorised, started, action_key)
+            db.execute("UPDATE task_steps SET state = ?, detail = ?, at = ?, finished_at = ?, retry_safe = ? WHERE id = ?",
+                       (state, message, finished, finished, int(state == "failed" and s["tool"] in SAFE_RETRY_TOOLS), row["id"]))
             _save_ctx(db, task_id, ctx)
             return _fail(db, task_id, f"“{s['name']}” failed: {message}", (s["name"], row["attempt"]))
 
         finished = now_iso()
         trace, outcome, note = "", "Success", ""
+        _save_ctx(db, task_id, ctx)  # preserve tool outputs before verification so a resumed step has its dependencies
         if governed:      # read the saved records back before claiming success
             vstatus, vdetail = control.verify(db, s["tool"], s["args"], ctx, task_id)
             apr = db.execute("SELECT id FROM approvals WHERE task_id = ? AND step_index = ? AND status = 'approved' ORDER BY requested_at DESC LIMIT 1", (task_id, i)).fetchone()
-            control.record(db, task, plan, version, h, i, "completed", vstatus, vdetail, result, apr["id"] if apr else None, authorised, started)
+            must_verify = control.kind_of(s["tool"]) == "write"
+            if must_verify and vstatus != "verified":
+                detail = vdetail or "No postcondition verifier is defined for this write action."
+                control.finish_action(db, action_key, "unverified", vstatus, detail, result)
+                control.record(db, task, plan, version, h, i, "unverified", vstatus, detail, result, apr["id"] if apr else None, authorised, started, action_key)
+                db.execute("UPDATE task_steps SET state='unverified', detail=?, at=?, finished_at=?, retry_safe=0 WHERE id=?",
+                           (f"{result} ⚠ Not verified: {detail}", finished, finished, row["id"]))
+                _audit(db, task_id, agent, agent, s["name"], task["name"], "Unverified", f"Attempt {action_attempt} · the write ran, but was not reported successful: {detail}", _tool(s["tool"]).icon, audit.tool_category(s["tool"]))
+                return _fail(db, task_id, f"“{s['name']}” ran, but its saved result could not be verified. {detail}", (s["name"], row["attempt"]))
+            action_status = "failed" if vstatus == "failed" else "succeeded"
+            execution_status = "failed" if vstatus == "failed" else "completed"
+            control.finish_action(db, action_key, action_status, vstatus, vdetail, result)
+            control.record(db, task, plan, version, h, i, execution_status, vstatus, vdetail, result, apr["id"] if apr else None, authorised, started, action_key)
             trace = f" · plan v{version} #{h[:8]}" + (f" · approved as {apr['id']}" if apr else "") + (f" · {vstatus.replace('_', ' ')}" if vstatus != "not_applicable" else "")
             if vstatus == "failed":
                 db.execute("UPDATE task_steps SET state = 'failed', detail = ?, at = ?, finished_at = ?, retry_safe = 0 WHERE id = ?",
@@ -354,15 +434,31 @@ def _resume(db, app, task_id, approved, decided_by):
 
 
 def _finish(db, task_id, agent, plan):
-    done = db.execute("SELECT name, detail FROM task_steps WHERE task_id = ? AND state = 'done' AND plan_index IS NOT NULL ORDER BY position",
+    task = _task(db, task_id)
+    if task and not task["workflow_id"] and task["plan_hash"]:
+        unresolved = db.execute(
+            "SELECT a.step_index, a.status, a.detail FROM agent_actions a "
+            "WHERE a.task_id = ? AND a.plan_hash = ? AND a.status != 'succeeded' "
+            "AND NOT EXISTS (SELECT 1 FROM task_steps s WHERE s.task_id=a.task_id AND s.plan_index=a.step_index AND s.state='skipped') LIMIT 1",
+            (task_id, task["plan_hash"]),
+        ).fetchone()
+        if unresolved:
+            return _fail(db, task_id, f"Step {unresolved['step_index'] + 1} is {unresolved['status']} and has no verified result. {unresolved['detail']}")
+    done = db.execute("SELECT plan_index, name, detail FROM task_steps WHERE task_id = ? AND state = 'done' AND plan_index IS NOT NULL ORDER BY position",
                       (task_id,)).fetchall()
     if _chat_only(plan):  # a conversation: the answer itself is the output
         output = "\n".join(r["detail"] for r in done if r["detail"])
         reply = output
     else:
-        rows = control.executions(db, task_id, db.execute("SELECT plan_hash FROM tasks WHERE id = ?", (task_id,)).fetchone()[0])
-        grouped = control.report_text(rows)
-        others = [r for r in done if r["name"] not in {x["title"] for x in rows if control.kind_of(x["tool"]) == "write"}]
+        current_hash = db.execute("SELECT plan_hash FROM tasks WHERE id = ?", (task_id,)).fetchone()[0]
+        rows = control.executions(db, task_id, current_hash)
+        action_rows = db.execute("SELECT a.* FROM agent_actions a WHERE a.task_id = ? AND a.plan_hash = ? "
+                                 "AND NOT EXISTS (SELECT 1 FROM task_steps s WHERE s.task_id=a.task_id AND s.plan_index=a.step_index AND s.state='skipped')",
+                                 (task_id, current_hash)).fetchall()
+        report = control.report(rows, action_rows)
+        grouped = control.report_text(rows, action_rows)
+        reported_steps = {x["step"] for category in ("completed", "successful", "unverified", "failed", "incomplete") for x in report[category]}
+        others = [r for r in done if r["plan_index"] not in reported_steps]
         extra = "\n".join(f"• {r['name']}: {r['detail']}" if r["detail"] else f"• {r['name']}" for r in others)
         if grouped:
             output = grouped + (("\n\n**Also done**\n" + extra) if extra else "")
@@ -377,7 +473,7 @@ def _finish(db, task_id, agent, plan):
 
 
 def retry_task(app, task_id, by):
-    """Retry only the failed step, and only when repeating it is known to be safe."""
+    """Resume at a failed step, or reconcile a stale running action before deciding to repeat it."""
     db = connect(app.config["DATABASE_PATH"])
     start = None
     attempt = None
@@ -385,30 +481,39 @@ def retry_task(app, task_id, by):
         task = _task(db, task_id)
         if task is None:
             raise LookupError("Task not found")
-        if task["status"] != "Failed":
-            raise ValueError("Only a failed task can be retried.")
+        if task["status"] not in ("Failed", "In Progress"):
+            raise ValueError("Only a failed or interrupted task can be recovered.")
         if task["workflow_id"]:
             raise ValueError("Workflow runs use their workflow retry controls.")
         if not task["plan_json"]:
             raise ValueError("This task has no saved plan to resume.")
-        failed = db.execute("SELECT * FROM task_steps WHERE task_id = ? AND state = 'failed' AND plan_index IS NOT NULL "
-                            "ORDER BY id DESC LIMIT 1", (task_id,)).fetchone()
+        failed = db.execute("SELECT s.* FROM task_steps s WHERE s.task_id = ? AND s.plan_index IS NOT NULL "
+                            "AND s.id = (SELECT MAX(n.id) FROM task_steps n WHERE n.task_id=s.task_id AND n.plan_index=s.plan_index) "
+                            "AND s.state IN ('failed','unverified','live','pending') ORDER BY s.plan_index LIMIT 1", (task_id,)).fetchone()
         if failed is None:
-            raise ValueError("There is no failed plan step to retry.")
+            raise ValueError("There is no incomplete plan step to recover.")
         plan = json.loads(task["plan_json"])
         start = failed["plan_index"]
         step = plan["steps"][start]
-        if not failed["retry_safe"] and step["tool"] not in SAFE_RETRY_TOOLS:
+        if failed["state"] == "unverified":
+            raise ValueError("The previous attempt has an uncertain outcome. Reconcile its saved record before starting a new task; it will not be repeated automatically.")
+        if failed["state"] in ("live", "pending"):
+            action = db.execute("SELECT * FROM agent_actions WHERE action_id = ?", (failed["action_id"],)).fetchone() if failed["action_id"] else None
+            expected = "running" if failed["state"] == "live" else "pending"
+            if task["status"] != "In Progress" or not action or action["status"] != expected or not control.action_stale(action):
+                raise ValueError("This action is still running or has no recoverable execution record.")
+        elif not failed["retry_safe"] and step["tool"] not in SAFE_RETRY_TOOLS:
             raise ValueError("This step may have changed business data. Review its trace, then start a fresh task if another attempt is appropriate.")
         now = now_iso()
-        if not db.execute("UPDATE tasks SET status = 'In Progress', updated_at = ? WHERE id = ? AND status = 'Failed'", (now, task_id)).rowcount:
+        if task["status"] == "Failed" and not db.execute("UPDATE tasks SET status = 'In Progress', updated_at = ? WHERE id = ? AND status = 'Failed'", (now, task_id)).rowcount:
             raise ValueError("The task changed state. Refresh and try again.")
         attempt = failed["attempt"] + 1
-        db.execute("INSERT INTO task_steps (task_id, position, plan_index, state, name, detail, attempt) VALUES (?,?,?,?,?,?,?)",
-                   (task_id, failed["position"], start, "pending", failed["name"], f"Retry attempt {attempt}", attempt))
+        db.execute("INSERT INTO task_steps (task_id, position, plan_index, action_id, state, name, detail, attempt) VALUES (?,?,?,?,?,?,?,?)",
+                   (task_id, failed["position"], start, failed["action_id"], "pending", failed["name"], f"Recovery attempt {attempt}", attempt))
         db.commit()
-        _say(db, task_id, f"**Retrying step {start + 1}** · {failed['name']} (attempt {attempt}). Earlier completed steps were left as-is.")
-        _audit(db, task_id, by, _agent_of(task), "Task step retried", failed["name"], "Started", f"Attempt {attempt} · restarted at the failed step", "refresh", "action")
+        label = "reconciling" if failed["state"] == "live" else "resuming" if failed["state"] == "pending" else "retrying"
+        _say(db, task_id, f"**{label.capitalize()} step {start + 1}** · {failed['name']} (attempt {attempt}). Earlier completed steps were left as-is.")
+        _audit(db, task_id, by, _agent_of(task), "Task step recovery started", failed["name"], "Started", f"Attempt {attempt} · {label} from the incomplete step", "refresh", "action")
     finally:
         db.close()
     _spawn(app, task_id, "retry", start=start)

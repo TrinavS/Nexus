@@ -59,17 +59,17 @@ class Reading(Base):
     def test_one_person_gets_a_detailed_answer(self):
         t = self.ask("What is the status of the contact for Lena Fischer?")
         self.assertIn("Lena Fischer · Northstar Studio · Negotiation", t["output"])
-        self.assertIn("Studio $4,800/yr", t["output"])
+        self.assertIn("Studio ₹4,800/yr", t["output"])
 
     def test_nothing_found_says_so(self):
         self.assertIn("No contacts", self.ask("Show me contacts for Zzyzx")["output"])
 
     def test_billing_answers_include_plan_usage_and_issued_invoices(self):
         self.assertIn("Free plan", self.ask("What is our billing usage?")["output"])
-        self.ask("Create an invoice for Northstar Studio for $750")
+        self.ask("Create an invoice for Northstar Studio for ₹750")
         out = self.ask("Show me the invoices for Northstar Studio")["output"]
         self.assertIn("INV-3001", out)
-        self.assertIn("$750.00", out)
+        self.assertIn("₹750.00", out)
 
     def test_marketing_webinar_and_inbox_questions(self):
         self.ask("Draft a campaign to re-engage quiet leads")
@@ -127,17 +127,17 @@ class Creating(Base):
         self.assertIsNone(self.contact("Eve Ng"))
 
     def test_an_invoice_is_saved_and_linked_to_the_crm(self):
-        t = self.ask("Create an invoice for Northstar Studio for $750")
+        t = self.ask("Create an invoice for Northstar Studio for ₹750")
         self.assertEqual(t["status"], "Completed")
         inv = self.get("/api/billing/customer-invoices")
         self.assertEqual([(i["number"], i["customer"], i["amountCents"], i["status"]) for i in inv["invoices"]], [("INV-3001", "Northstar Studio", 75000, "issued")])
         lena = self.contact("Lena Fischer")
         self.assertTrue(any("INV-3001" in a["summary"] for a in self.get(f"/api/crm/contacts/{lena['id']}")["activities"]))
-        self.ask("Create an invoice for Northstar Studio for $100")
+        self.ask("Create an invoice for Northstar Studio for ₹100")
         self.assertEqual([i["number"] for i in self.get("/api/billing/customer-invoices")["invoices"]], ["INV-3002", "INV-3001"])
 
     def test_a_large_invoice_waits_for_approval_and_is_not_saved_until_then(self):
-        t = self.ask("Create an invoice for Northstar Studio for $6,000")
+        t = self.ask("Create an invoice for Northstar Studio for ₹6,000")
         self.assertEqual(t["status"], "Awaiting approval")
         self.assertEqual(self.get("/api/billing/customer-invoices")["invoices"], [])
         apr = self.get("/api/approvals/")["approvals"][0]
@@ -146,7 +146,7 @@ class Creating(Base):
         self.assertEqual(self.get("/api/billing/customer-invoices")["totalCents"], 600000)
 
     def test_refunding_an_issued_invoice_is_recorded_once(self):
-        self.ask("Create an invoice for Northstar Studio for $300")
+        self.ask("Create an invoice for Northstar Studio for ₹300")
         self.assertEqual(self.ask("Refund invoice INV-3001")["status"], "Completed")
         self.assertEqual(self.get("/api/billing/customer-invoices")["invoices"][0]["status"], "refunded")
         again = self.ask("Refund invoice INV-3001")
@@ -154,7 +154,7 @@ class Creating(Base):
         self.assertIn("already been refunded", again["messages"][-1]["content"])
 
     def test_invoice_validation(self):
-        self.assertEqual(self.ask("Create an invoice for Acme for $0.00")["status"], "Failed")
+        self.assertEqual(self.ask("Create an invoice for Acme for ₹0.00")["status"], "Failed")
 
 
 class MultiStep(Base):
@@ -167,7 +167,7 @@ class MultiStep(Base):
         self.assertEqual(c["status"], "draft")                           # drafted only: launching still needs a manager
 
     def test_a_multi_module_plan_runs_under_the_nexus_agent_and_still_pauses_for_approval(self):
-        t = self.ask("Add a contact Zed Hall from Hall Co zed@hall.example and create an invoice for $9,000")
+        t = self.ask("Add a contact Zed Hall from Hall Co zed@hall.example and create an invoice for ₹9,000")
         self.assertEqual(t["status"], "Awaiting approval")
         self.assertEqual(t["agent"], "Nexus Agent")
         self.assertIsNotNone(self.contact("Zed Hall"))                   # the safe step already ran
@@ -203,17 +203,17 @@ class MultiStep(Base):
 
     def test_details_a_model_dropped_are_filled_from_the_request_text(self):
         steps = [{"name": "inv", "tool": "create_invoice", "args": {}}]
-        plan = validate_plan({"title": "t", "agent": "Finance Agent", "steps": steps}, "Create an invoice for Northstar Studio for $750")
+        plan = validate_plan({"title": "t", "agent": "Finance Agent", "steps": steps}, "Create an invoice for Northstar Studio for ₹750")
         self.assertEqual(plan["steps"][0]["args"], {"customer": "Northstar Studio", "amount": 750.0})
         kept = validate_plan({"title": "t", "agent": "Finance Agent", "steps": [{"name": "i", "tool": "create_invoice", "args": {"customer": "Other", "amount": 5}}]},
-                             "Create an invoice for Northstar Studio for $750")
+                             "Create an invoice for Northstar Studio for ₹750")
         self.assertEqual(kept["steps"][0]["args"], {"customer": "Other", "amount": 5.0})        # what the model did give is never overwritten
 
     def test_padding_reads_are_dropped_unless_the_person_asked_to_look(self):
         steps = [{"name": "r", "tool": "query_crm", "args": {}}, {"name": "i", "tool": "create_invoice", "args": {"customer": "A", "amount": 5}}]
         raw = {"title": "t", "agent": "Finance Agent", "steps": steps}
-        self.assertEqual([s["tool"] for s in validate_plan(raw, "Create an invoice for A for $5")["steps"]], ["create_invoice"])
-        self.assertEqual([s["tool"] for s in validate_plan(raw, "Check the contacts, then create an invoice for A for $5")["steps"]], ["query_crm", "create_invoice"])
+        self.assertEqual([s["tool"] for s in validate_plan(raw, "Create an invoice for A for ₹5")["steps"]], ["create_invoice"])
+        self.assertEqual([s["tool"] for s in validate_plan(raw, "Check the contacts, then create an invoice for A for ₹5")["steps"]], ["query_crm", "create_invoice"])
 
     def test_plan_validation_keeps_cross_module_plans_whole(self):
         steps = [{"name": "a", "tool": "create_contact", "args": {"name": "X"}}, {"name": "b", "tool": "create_invoice", "args": {"customer": "X", "amount": 5}}]
@@ -234,11 +234,11 @@ class Visibility(Base):
     def test_capabilities_list_reflects_policy_and_connectors(self):
         caps = {c["tool"]: c for c in self.get("/api/ai/capabilities")["capabilities"]}
         self.assertEqual((caps["query_crm"]["kind"], caps["create_contact"]["kind"]), ("read", "action"))
-        self.assertIn("$5,000", caps["create_invoice"]["approval"])
+        self.assertIn("₹5,000", caps["create_invoice"]["approval"])
         self.assertEqual(caps["send_emails"]["approval"], "Always needs manager approval")
         self.assertNotIn("respond", caps)
         self.c.put("/api/settings", json={"invoice_review_threshold": 2000})
-        self.assertIn("$2,000", {c["tool"]: c for c in self.get("/api/ai/capabilities")["capabilities"]}["create_invoice"]["approval"])
+        self.assertIn("₹2,000", {c["tool"]: c for c in self.get("/api/ai/capabilities")["capabilities"]}["create_invoice"]["approval"])
         stripe = next(i for i in self.get("/api/integrations")["integrations"] if i["name"] == "Stripe Test Mode")
         self.c.put(f"/api/integrations/{stripe['id']}", json={"connected": False})
         caps = {c["tool"]: c for c in self.get("/api/ai/capabilities")["capabilities"]}

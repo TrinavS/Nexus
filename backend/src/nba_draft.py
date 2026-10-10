@@ -61,7 +61,7 @@ def facts_text(facts):
     if facts.get("plan"):
         lines.append(f"Plan: {facts['plan']}")
     if facts.get("annualPrice") is not None:
-        lines.append(f"Annual price on record: ${facts['annualPrice']:,.0f}")
+        lines.append(f"Annual price on record: ₹{facts['annualPrice']:,.0f}")
     if facts.get("lastTouch"):
         lines.append(f"Last contact: {facts['lastTouch']}")
     for line in facts.get("recent", []):

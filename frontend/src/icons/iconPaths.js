@@ -21,7 +21,7 @@ export const iconPaths = {
       mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/>',
       users:'<path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m6-10a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm7-7.8a4 4 0 0 1 0 7.6m5 10v-2a4 4 0 0 0-3-3.9"/>',
       chart:'<path d="M4 19V5m0 14h17M8 15l3-4 3 2 5-7"/>',
-      dollar:'<path d="M12 2v20m5-16H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
+      rupee:'<text x="4.5" y="19" font-size="19" font-family="Arial,sans-serif" font-weight="500" fill="currentColor" stroke="none">₹</text>',
       file:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8m-8 4h8"/>',
       inventory:'<path d="m3 7 9-4 9 4-9 4-9-4Z"/><path d="M3 7v10l9 4 9-4V7M12 11v10"/><path d="m7.5 5 9 4"/>',
       close:'<path d="m18 6-12 12M6 6l12 12"/>',

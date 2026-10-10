@@ -55,7 +55,7 @@ TEMPLATES = {
                 _a("find", "crm.find_contact", "Find the customer", {"company": "{{trigger.customer}}"}),
                 {"id": "has", "type": "condition", "name": "Do we have their email?", "match": "all",
                  "rules": [{"left": "{{steps.find.email}}", "op": "is_not_empty", "right": ""}],
-                 "then": [_a("remind", "email.send", "Send the reminder", {"to": "{{steps.find.email}}", "subject": "Invoice {{trigger.number}}", "body": "Hi {{steps.find.name}},\n\nA quick reminder about invoice {{trigger.number}} for ${{trigger.amount}}. Let us know if you have any questions.\n\nThe Nexus team", "kind": "transactional"})],
+                  "then": [_a("remind", "email.send", "Send the reminder", {"to": "{{steps.find.email}}", "subject": "Invoice {{trigger.number}}", "body": "Hi {{steps.find.name}},\n\nA quick reminder about invoice {{trigger.number}} for ₹{{trigger.amount}}. Let us know if you have any questions.\n\nThe Nexus team", "kind": "transactional"})],
                  "else": [_a("manual", "notify.send", "Ask the team to follow up", {"title": "Follow up on {{trigger.number}}", "message": "No email on record for {{trigger.customer}}.", "level": "warning"})]},
             ], "settings": _S},
     },

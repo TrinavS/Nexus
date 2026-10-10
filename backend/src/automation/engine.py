@@ -273,7 +273,7 @@ def _loop(db, app, run):
 
 def _as_number(v):
     try:
-        return float(str(v).replace(",", "").replace("$", ""))
+        return float(str(v).replace(",", "").replace("₹", ""))
     except ValueError:
         return v
 

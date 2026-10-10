@@ -134,14 +134,18 @@ def draft_copy(db, topic):
 
 # --- lifecycle ----------------------------------------------------------------------------------
 
-def create(db, body, user, origin_task_id=None):
+def create(db, body, user, origin_task_id=None, action_id=None):
     values = _clean(db, body, partial=False)
     billing.enforce(db, "webinars")
+    if action_id:
+        existing = db.execute("SELECT id FROM webinars WHERE action_id = ?", (action_id,)).fetchone()
+        if existing:
+            return existing["id"]
     now = now_iso()
     cur = db.execute(
-        "INSERT INTO webinars (slug, title, description, agenda, host, start_at, duration_min, capacity, created_by, created_at, updated_at, origin_task_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO webinars (slug, title, description, agenda, host, start_at, duration_min, capacity, created_by, created_at, updated_at, origin_task_id, action_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (_slug(db, values["title"]), values["title"], values["description"], values["agenda"], values["host"] or user, values["start_at"],
-         values["duration_min"], values["capacity"], user, now, now, origin_task_id))
+         values["duration_min"], values["capacity"], user, now, now, origin_task_id, action_id))
     db.commit()
     audit.log(db, user, "Webinars", "Webinar created", values["title"], "Success", f"{day_label(values['start_at'])} · up to {values['capacity']} attendees", "calendar", None, "action")
     return cur.lastrowid

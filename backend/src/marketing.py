@@ -167,11 +167,15 @@ def get(db, campaign_id):
     return row
 
 
-def create(db, name, goal, steps, aud, user, origin_task_id=None):
+def create(db, name, goal, steps, aud, user, origin_task_id=None, action_id=None):
     now = now_iso()
+    if action_id:
+        existing = db.execute("SELECT id FROM campaigns WHERE action_id = ?", (action_id,)).fetchone()
+        if existing:
+            return existing["id"]
     cur = db.execute(
-        "INSERT INTO campaigns (name, goal, audience_json, steps_json, created_by, created_at, updated_at, origin_task_id) VALUES (?,?,?,?,?,?,?,?)",
-        (name, goal, json.dumps(aud), json.dumps(steps), user, now, now, origin_task_id))
+        "INSERT INTO campaigns (name, goal, audience_json, steps_json, created_by, created_at, updated_at, origin_task_id, action_id) VALUES (?,?,?,?,?,?,?,?,?)",
+        (name, goal, json.dumps(aud), json.dumps(steps), user, now, now, origin_task_id, action_id))
     db.commit()
     audit.log(db, user, "Marketing", "Campaign created", name, "Success", f"{len(steps)} email(s) · goal: {goal[:120]}", "mail", None, "action")
     return cur.lastrowid

@@ -319,10 +319,10 @@ class CrmLink(Base):
 
     def test_a_workflow_can_react_to_an_order_and_deleting_the_contact_keeps_the_order(self):
         self.c.post("/api/workflows/", json={"name": "On order", "definition": {"trigger": {"type": "event", "event": "order.placed", "filters": [{"left": "payment", "op": "==", "right": "Paid"}]},
-                                                                                "steps": [{"id": "n", "type": "action", "action": "notify.send", "name": "n", "params": {"title": "Order {{trigger.number}} for ${{trigger.total}}", "message": "", "level": "info"}}]}})
+                                                                                "steps": [{"id": "n", "type": "action", "action": "notify.send", "name": "n", "params": {"title": "Order {{trigger.number}} for ₹{{trigger.total}}", "message": "", "level": "info"}}]}})
         self.c.put("/api/workflows/WF-2", json={"status": "Active"})
         self.seed(order("NS-1", payment="Pending"), order("NS-2", payment="Paid"))
-        self.assertEqual([n["title"] for n in self.c.get("/api/notifications/").get_json()["notifications"]], ["Order NS-2 for $96"])
+        self.assertEqual([n["title"] for n in self.c.get("/api/notifications/").get_json()["notifications"]], ["Order NS-2 for ₹96"])
         cid = self.order("NS-2")["contactId"]
         self.c.delete(f"/api/crm/contacts/{cid}")
         self.assertIsNone(self.order("NS-2")["contactId"])
@@ -337,7 +337,7 @@ class Analytics(Base):
         self.assertEqual((O["avgOrder"], O["refunded"], O["pending"]), (73, 96, 96))
         self.assertEqual(({s["label"]: s["value"] for s in O["sources"]}, O["attributedRevenue"], O["attributedOrders"]), ({"Online store": 96, "Wholesale": 50}, 96, 1))
         self.assertEqual((O["samples"], O["recorded"]), (1, 5))
-        self.assertIn("Orders,Paid revenue ($),146,10", self.c.get("/api/analytics/export?days=30").get_data(as_text=True))
+        self.assertIn("Orders,Paid revenue (₹),146,10", self.c.get("/api/analytics/export?days=30").get_data(as_text=True))
 
 
 if __name__ == "__main__":

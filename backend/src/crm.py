@@ -60,11 +60,15 @@ def add_lead(db, company, name="", email="", source="Manual", owner=""):
     return cur.lastrowid
 
 
-def add_contact(db, name, company, email="", phone="", stage="New lead", owner="", source="Manual"):
+def add_contact(db, name, company, email="", phone="", stage="New lead", owner="", source="Manual", action_id=None):
+    if action_id:
+        existing = db.execute("SELECT id FROM contacts WHERE action_id = ?", (action_id,)).fetchone()
+        if existing:
+            return existing["id"]
     now = now_iso()
     cur = db.execute(
-        "INSERT INTO contacts (name, company, email, phone, stage, owner, source, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
-        (name, company, email, phone, stage, owner, source, now, now),
+        "INSERT INTO contacts (name, company, email, phone, stage, owner, source, created_at, updated_at, action_id) VALUES (?,?,?,?,?,?,?,?,?,?)",
+        (name, company, email, phone, stage, owner, source, now, now, action_id),
     )
     db.commit()
     record_stage(db, cur.lastrowid, None, stage, owner or "System")

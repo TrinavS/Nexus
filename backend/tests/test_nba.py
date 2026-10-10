@@ -156,16 +156,16 @@ class Nba(unittest.TestCase):
         self.assertIn("Hi Dana", d["body"])
         self.assertIn("Brightwave", d["subject"])
         self.assertIn("template", out["note"])
-        self.assertNotIn("$", d["body"])
+        self.assertNotIn("₹", d["body"])
 
     def test_a_model_draft_that_invents_a_price_is_replaced(self):
         cid = self.contact("Proposal sent", 9)
         rec = self.recommend(cid)
-        invented = {"subject": "Special offer", "body": "Hi Dana, we can give Brightwave 30% off at $99 per month with a 100% money-back guarantee. Free to start by Friday?\n\nThe Nexus team"}
+        invented = {"subject": "Special offer", "body": "Hi Dana, we can give Brightwave 30% off at ₹99 per month with a 100% money-back guarantee. Free to start by Friday?\n\nThe Nexus team"}
         with mock.patch.object(nba_draft.llm, "chat_json", return_value=invented):
             out = self.post(f"/api/nba/recommendations/{rec['id']}/draft").get_json()
         self.assertEqual(out["draft"]["kind"], "template")
-        self.assertNotIn("$99", out["draft"]["body"])
+        self.assertNotIn("₹99", out["draft"]["body"])
         self.assertIn("figures", out["note"])
 
     def test_a_grounded_model_draft_is_kept(self):
@@ -226,9 +226,9 @@ class Nba(unittest.TestCase):
         self.assertEqual(self.sql("SELECT status FROM nba_recommendations")[0]["status"], "pending")
 
     def test_the_checker_flags_what_the_records_do_not_support(self):
-        ground = "Contact: Dana at Brightwave\nAnnual price on record: $4,800\nSales playbook: discounts up to 15% off list price"
-        self.assertEqual(nba_draft.verify("Hi Dana, the $4,800 plan is ready.", ground), [])
-        self.assertTrue(nba_draft.verify("It is $5,200 a year.", ground))
+        ground = "Contact: Dana at Brightwave\nAnnual price on record: ₹4,800\nSales playbook: discounts up to 15% off list price"
+        self.assertEqual(nba_draft.verify("Hi Dana, the ₹4,800 plan is ready.", ground), [])
+        self.assertTrue(nba_draft.verify("It is ₹5,200 a year.", ground))
         self.assertTrue(nba_draft.verify("We guarantee results.", ground))
         self.assertTrue(nba_draft.verify("Let's talk on Thursday.", ground))
         self.assertTrue(nba_draft.verify("Hi [first name],", ground))

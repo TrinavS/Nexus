@@ -62,7 +62,7 @@ export default function AddContactModal({ stages, onClose, onCreated }) {
             <input id="a-plan" value={f.plan} maxLength={40} onChange={set('plan')} placeholder="Optional" />
           </div>
           <div className="crm-field">
-            <label htmlFor="a-price">Annual price ($)</label>
+            <label htmlFor="a-price">Annual price (₹)</label>
             <input id="a-price" type="number" min="0" value={f.annualPrice} onChange={set('annualPrice')} placeholder="Optional" />
           </div>
         </div>

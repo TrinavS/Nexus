@@ -20,7 +20,7 @@ NUMERIC = {
 }
 PLAN_REVIEW_MODES = ("writes", "always", "off")
 # Actions that change records. An admin can require approval for any of them, or switch an action off for the AI altogether.
-WRITE_TOOLS = ("create_contact", "create_invoice", "issue_refund", "send_emails", "send_discount_offer", "create_campaign_draft", "create_webinar_draft", "create_event")
+WRITE_TOOLS = ("create_contact", "create_invoice", "issue_refund", "send_emails", "send_discount_offer", "create_campaign_draft", "create_webinar_draft", "create_event", "create_team_task")
 DEFAULTS = {"workspace_name": "Nexus workspace", **{k: v[0] for k, v in NUMERIC.items()},
             "plan_review": os.getenv("PLAN_REVIEW", "writes"), "sensitive_tools": [], "blocked_tools": []}
 POLICY_KEYS = ("refund_review_threshold", "refund_high_risk_threshold", "discount_limit_pct", "invoice_review_threshold")

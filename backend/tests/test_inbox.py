@@ -212,7 +212,7 @@ class Replying(Base):
         d = self.post(f"/api/inbox/conversations/{cid}/draft").get_json()
         self.assertEqual(d["by"], "built-in template")
         self.assertIn("Hi Hana", d["draft"])
-        self.assertNotIn("$", d["draft"])                                    # a template never promises money
+        self.assertNotIn("₹", d["draft"])                                    # a template never promises money
         with patch("backend.src.ai.llm.chat_text", return_value="Dear [customer name], we will refund you right away today."):
             self.assertEqual(self.post(f"/api/inbox/conversations/{cid}/draft").get_json()["by"], "built-in template")
         good = "Hi Hana, thanks for flagging this. A teammate from billing will confirm the next steps with you shortly."

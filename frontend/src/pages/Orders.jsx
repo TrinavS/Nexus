@@ -47,7 +47,7 @@ function loadState() {
   return seed
 }
 
-const money = (value) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Number(value) || 0)
+const money = (value) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(Number(value) || 0)
 const orderTotal = (order) => order.items.reduce((sum, item) => sum + Number(item.price) * Number(item.qty), 0)
 const orderUnits = (order) => order.items.reduce((sum, item) => sum + Number(item.qty), 0)
 const dateLabel = (date) => new Date(date + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
@@ -279,7 +279,7 @@ export default function Orders() {
             <Metric label="Open orders" value={activeOrders.length} note="Awaiting delivery" icon="file" />
             <Metric label="Awaiting fulfilment" value={data.orders.filter((order) => ['New', 'Processing', 'Ready to ship'].includes(order.status)).length} note="New, processing or ready" icon="tasks" />
             <Metric label="In transit" value={data.orders.filter((order) => order.status === 'Shipped').length} note="Active shipments" icon="arrow" />
-            <Metric label="Paid order value" value={money(paidValue)} note={'Billing sync ' + data.lastSync} icon="dollar" />
+            <Metric label="Paid order value" value={money(paidValue)} note={'Billing sync ' + data.lastSync} icon="rupee" />
           </div>
           <div className="orders-tabs" role="tablist" aria-label="Order management sections">
             {['Orders', 'Products', 'Fulfilment', 'Shipments', 'Notifications', 'Billing'].map((tab) => <button key={tab} className={view === tab ? 'active' : ''} role="tab" aria-selected={view === tab} onClick={() => setView(tab)}>{tab}</button>)}
@@ -384,7 +384,7 @@ function NewOrderModal({ products, campaigns, onClose, onCreate }) {
 function ProductModal({ product, onClose, onSave }) {
   const [values, setValues] = useState(product || { sku: '', name: '', category: '', price: '', stock: '' })
   const change = (key, value) => setValues((current) => ({ ...current, [key]: value }))
-  return <Overlay title={product ? 'Edit product' : 'Add product'} subtitle="Update catalogue information and available stock." onClose={onClose}><form className="orders-form" onSubmit={(event) => { event.preventDefault(); onSave(values) }}><div className="orders-form-grid"><label>Product name<input required value={values.name} onChange={(event) => change('name', event.target.value)} /></label><label>SKU<input required readOnly={Boolean(product)} value={values.sku} onChange={(event) => change('sku', event.target.value)} /></label><label>Category<input required value={values.category} onChange={(event) => change('category', event.target.value)} /></label><label>Price (USD)<input required min="0" step=".01" type="number" value={values.price} onChange={(event) => change('price', event.target.value)} /></label><label>Available stock<input required min="0" type="number" value={values.stock} onChange={(event) => change('stock', event.target.value)} /></label></div><div className="orders-modal-actions"><button className="btn" type="button" onClick={onClose}>Cancel</button><button className="btn primary" type="submit">Save product</button></div></form></Overlay>
+  return <Overlay title={product ? 'Edit product' : 'Add product'} subtitle="Update catalogue information and available stock." onClose={onClose}><form className="orders-form" onSubmit={(event) => { event.preventDefault(); onSave(values) }}><div className="orders-form-grid"><label>Product name<input required value={values.name} onChange={(event) => change('name', event.target.value)} /></label><label>SKU<input required readOnly={Boolean(product)} value={values.sku} onChange={(event) => change('sku', event.target.value)} /></label><label>Category<input required value={values.category} onChange={(event) => change('category', event.target.value)} /></label><label>Price (INR ₹)<input required min="0" step=".01" type="number" value={values.price} onChange={(event) => change('price', event.target.value)} /></label><label>Available stock<input required min="0" type="number" value={values.stock} onChange={(event) => change('stock', event.target.value)} /></label></div><div className="orders-modal-actions"><button className="btn" type="button" onClick={onClose}>Cancel</button><button className="btn primary" type="submit">Save product</button></div></form></Overlay>
 }
 
 function ShipmentModal({ orders, selectedId, onClose, onCreate }) {

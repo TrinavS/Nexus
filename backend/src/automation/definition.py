@@ -148,7 +148,7 @@ def validate_params(act, params, label, known_steps):
             raise DefinitionError(f"{label}: “{spec['label']}” must be one of: {', '.join(o for o in spec['options'] if o)}.")
         if spec["type"] == "number" and value and not TOKEN.search(value):
             try:
-                float(value.replace(",", "").replace("$", ""))
+                float(value.replace(",", "").replace("₹", ""))
             except ValueError:
                 raise DefinitionError(f"{label}: “{spec['label']}” must be a number.")
         out[spec["key"]] = value

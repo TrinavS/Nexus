@@ -51,10 +51,10 @@ class Trajectory(unittest.TestCase):
         self.assertEqual(r.status_code, 200, r.get_json())
         return r.get_json()
 
-    def invoice(self, back, dollars, status="issued"):
+    def invoice(self, back, rupees, status="issued"):
         n = self.sql("SELECT COUNT(*) FROM customer_invoices") or 0
         self.sql("INSERT INTO customer_invoices (number, customer, amount_cents, status, created_by, created_at) VALUES (?,?,?,?,?,?)",
-                 f"INV-T{back}-{dollars}-{status}", "Acme", dollars * 100, status, "t", iso(month_start(back) + timedelta(days=3)))
+                 f"INV-T{back}-{rupees}-{status}", "Acme", rupees * 100, status, "t", iso(month_start(back) + timedelta(days=3)))
 
     def order(self, back, price, qty=1, payment="Paid"):
         oid = self.sql("INSERT INTO orders (number, customer, payment, created_at) VALUES (?,?,?,?)", f"NS-T{back}-{price}-{payment}", "Bo", payment, iso(month_start(back) + timedelta(days=5)))
@@ -99,7 +99,7 @@ class Trajectory(unittest.TestCase):
         self.assertEqual(prev["revenue"], 200)
         self.assertEqual(d["history"][-1]["revenue"], 0)
         self.assertIn("up 460%", d["summary"][0])      # 1,120 vs 200
-        self.assertIn("$1,120", d["summary"][0])
+        self.assertIn("₹1,120", d["summary"][0])
 
     def test_months_outside_the_window_are_left_out(self):
         self.invoice(5, 900)

@@ -110,7 +110,7 @@ export function summary(step, actions) {
 
 export const TRIGGER_ICON = { manual: 'play', webhook: 'link', schedule: 'clock', event: 'bolt' }
 export const MODULE_ICON = {
-  CRM: 'users', Inbox: 'chat', Billing: 'dollar', Marketing: 'mail', Webinars: 'calendar', Email: 'send', Notifications: 'bell', AI: 'spark', Reports: 'chart', Flow: 'workflow', Approvals: 'shield',
+  CRM: 'users', Inbox: 'chat', Billing: 'rupee', Marketing: 'mail', Webinars: 'calendar', Email: 'send', Notifications: 'bell', AI: 'spark', Reports: 'chart', Flow: 'workflow', Approvals: 'shield',
 }
 
 export const RUN_STATUS = { queued: 'Starting', running: 'Running', waiting: 'Waiting', completed: 'Completed', failed: 'Failed', cancelled: 'Cancelled', rejected: 'Rejected' }

@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import Badge from '../ui/Badge'
 import { useApi } from '../../hooks/useApi'
-import { usd } from './billingFormat'
+import { inr } from './billingFormat'
 
 export default function InvoiceModal({ number, onClose }) {
   const { data: inv, error } = useApi('/api/billing/invoices/' + number)
@@ -29,12 +29,12 @@ export default function InvoiceModal({ number, onClose }) {
               {inv.lines.map((l, i) => (
                 <div className="bill-line" key={i}>
                   <span>{l.description}</span>
-                  <span>{l.amountCents < 0 ? '−' + usd(-l.amountCents) : usd(l.amountCents)}</span>
+                  <span>{l.amountCents < 0 ? '−' + inr(-l.amountCents) : inr(l.amountCents)}</span>
                 </div>
               ))}
               <div className="bill-line total">
                 <span>Total</span>
-                <span>{usd(inv.amountCents)}</span>
+                <span>{inr(inv.amountCents)}</span>
               </div>
             </div>
             {inv.failureReason ? <div className="bill-banner red">{inv.failureReason} Update your payment method to pay this invoice.</div> : null}

@@ -64,7 +64,7 @@ export default function Crm() {
 
       <div className="metrics">
         <Metric label="Contacts" value={summary ? summary.total.toLocaleString() : '—'} note={summary ? `${summary.addedThisWeek} added this week` : ''} icon="users" />
-        <Metric label="Pipeline value" value={summary ? money(summary.pipelineValue) : '—'} note="annual value of open deals with a price" icon="dollar" />
+        <Metric label="Pipeline value" value={summary ? money(summary.pipelineValue) : '—'} note="annual value of open deals with a price" icon="rupee" />
         <Metric label="Active conversations" value={summary ? String(summary.activeConversations) : '—'} note="skipped by follow-up campaigns" icon="mail" />
         <Metric label="Customers" value={summary ? String(summary.byStage.Customer) : '—'} note={summary ? `${summary.byStage.Lost} lost` : ''} icon="check" />
       </div>

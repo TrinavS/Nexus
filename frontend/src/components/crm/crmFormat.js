@@ -8,5 +8,5 @@ export const STAGE_STYLE = {
   Lost: ['#f1f2f5', '#7c8497'],
 }
 
-export const money = (n) => (n == null ? '—' : '$' + Math.round(n).toLocaleString())
+export const money = (n) => (n == null ? '—' : '₹' + Math.round(n).toLocaleString('en-IN'))
 export const initials = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?'

@@ -6,8 +6,8 @@ import { useToast } from '../../context/toast'
 // What a person may change on each kind of step before it runs. Numbers are sent as numbers.
 const FIELDS = {
   create_contact: [['name', 'Name'], ['company', 'Company'], ['email', 'Email'], ['phone', 'Phone'], ['stage', 'Stage']],
-  create_invoice: [['customer', 'Customer'], ['amount', 'Amount ($)', true]],
-  issue_refund: [['invoice_id', 'Invoice'], ['amount', 'Amount ($)', true]],
+  create_invoice: [['customer', 'Customer'], ['amount', 'Amount (₹)', true]],
+  issue_refund: [['invoice_id', 'Invoice'], ['amount', 'Amount (₹)', true]],
   send_discount_offer: [['customer', 'Account'], ['discount_pct', 'Discount (%)', true]],
   create_campaign_draft: [['query', 'Goal'], ['title', 'Name'], ['stage', 'Audience stage']],
   create_webinar_draft: [['query', 'Topic'], ['title', 'Title']],

@@ -1,5 +1,6 @@
 """Shared helpers for human team tasks and their notifications."""
 import re
+import sqlite3
 
 from . import notify
 from .timefmt import now_iso
@@ -23,11 +24,15 @@ def resolve_assignee(db, value):
 
 
 def create_task(db, *, title, description="", priority="medium", due_at=None, assignee=None,
-                created_by="Workspace admin", source="Manual", contact_id=None):
+                created_by="Workspace admin", source="Manual", contact_id=None, action_id=None):
     title = str(title or "").strip()
     description = str(description or "").strip()
     if not title:
         raise ValueError("Add a task title.")
+    if action_id:
+        existing = db.execute("SELECT id FROM team_tasks WHERE action_id = ?", (action_id,)).fetchone()
+        if existing:
+            return existing["id"]
     if len(title) > 160:
         raise ValueError("Keep the task title under 160 characters.")
     if len(description) > 4000:
@@ -55,11 +60,19 @@ def create_task(db, *, title, description="", priority="medium", due_at=None, as
     else:
         contact_id = None
     now = now_iso()
-    cur = db.execute(
-        "INSERT INTO team_tasks (title, description, status, priority, due_at, assignee_id, contact_id, created_by, source, created_at, updated_at) "
-        "VALUES (?,?, 'todo', ?,?,?,?,?,?,?,?)",
-        (title, description, priority, due_at, assignee_id, contact_id, str(created_by)[:100], str(source)[:100], now, now),
-    )
+    try:
+        cur = db.execute(
+            "INSERT INTO team_tasks (title, description, status, priority, due_at, assignee_id, contact_id, created_by, source, created_at, updated_at, action_id) "
+            "VALUES (?,?, 'todo', ?,?,?,?,?,?,?,?,?)",
+            (title, description, priority, due_at, assignee_id, contact_id, str(created_by)[:100], str(source)[:100], now, now, action_id),
+        )
+    except sqlite3.IntegrityError:
+        if action_id:
+            db.rollback()
+            existing = db.execute("SELECT id FROM team_tasks WHERE action_id = ?", (action_id,)).fetchone()
+            if existing:
+                return existing["id"]
+        raise
     task_id = cur.lastrowid
     db.commit()
     if assignee_id:

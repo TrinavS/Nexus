@@ -237,7 +237,7 @@ export default function Approvals() {
         {approvalData.length === 0 ? (
           <div style={{ padding: 28, textAlign: 'center', color: '#9097a5', fontSize: 11 }}>
             {tab === 'pending'
-              ? `Nothing is waiting for review. When an agent reaches a sensitive step (an email, a refund over $${policy ? policy.refund_review_threshold.toLocaleString() : '…'}, a discount over ${policy ? policy.discount_limit_pct : '…'}%) it pauses here.`
+              ? `Nothing is waiting for review. When an agent reaches a sensitive step (an email, a refund over ₹${policy ? policy.refund_review_threshold.toLocaleString() : '…'}, a discount over ${policy ? policy.discount_limit_pct : '…'}%) it pauses here.`
               : `No ${tab} requests yet.`}
           </div>
         ) : null}

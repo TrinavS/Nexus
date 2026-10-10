@@ -102,12 +102,12 @@ export default function TaskDrawer({ task: ref, open, onClose }) {
           {task.steps.map((s) => (
             <div className={'audit-event execution-trace ' + s.state} key={s.id}>
               <span className={'event-marker trace-marker ' + s.state}>
-                <Icon name={s.state === 'done' ? 'check' : s.state === 'failed' ? 'close' : s.state === 'live' ? 'bolt' : 'clock'} />
+                <Icon name={s.state === 'done' ? 'check' : s.state === 'failed' ? 'close' : s.state === 'unverified' ? 'shield' : s.state === 'live' ? 'bolt' : 'clock'} />
               </span>
               <div>
                 <div className="event-title">{s.name}{s.attempt > 1 ? <span className="trace-attempt">Attempt {s.attempt}</span> : null}</div>
                 {s.detail ? <div className="trace-detail">{s.detail}</div> : null}
-                <div className="event-time">{s.state === 'live' ? `Running since ${s.startedAt || s.time}` : s.state === 'pending' ? 'Queued' : s.state === 'skipped' ? 'Skipped' : s.finishedAt || s.time}</div>
+                <div className="event-time">{s.state === 'live' ? `Running since ${s.startedAt || s.time}` : s.state === 'pending' ? 'Queued' : s.state === 'skipped' ? 'Skipped' : s.state === 'unverified' ? 'Needs verification' : s.finishedAt || s.time}</div>
               </div>
             </div>
           ))}
@@ -120,7 +120,7 @@ export default function TaskDrawer({ task: ref, open, onClose }) {
             </div>
           </div>
         ) : null}
-        {task.status === 'Failed' ? <div className="trace-recovery"><strong>Recovery</strong><p>{task.retryAvailable ? 'This failed step is safe to retry. Earlier completed steps will not run again.' : 'This step may have changed business data. Review the trace before deciding what to do next.'}</p></div> : null}
+        {task.status === 'Failed' || task.retryAvailable ? <div className="trace-recovery"><strong>Recovery</strong><p>{task.retryAvailable ? 'This incomplete step can be reconciled or safely retried. Earlier completed steps will not run again.' : 'This step may have changed business data. Review its saved-record status before starting another task.'}</p></div> : null}
         <div className="drawer-task-actions">
           <button className="btn" onClick={onClose}>
             Close
@@ -136,7 +136,7 @@ export default function TaskDrawer({ task: ref, open, onClose }) {
           <button className="btn" onClick={() => navigate('/activity?task=' + task.id)}>
             Audit trail
           </button>
-          {task.status === 'Failed' && task.retryAvailable ? <button className="btn primary" disabled={busy} onClick={retry}><Icon name="refresh" />{busy ? 'Retrying…' : 'Retry failed step'}</button> : null}
+          {task.retryAvailable ? <button className="btn primary" disabled={busy} onClick={retry}><Icon name="refresh" />{busy ? 'Recovering…' : 'Recover incomplete step'}</button> : null}
           {['Failed', 'Rejected'].includes(task.status) && !task.workflowId && !task.retryAvailable ? <button className="btn" onClick={async () => { if (await startTask(task.request)) onClose() }}><Icon name="refresh" /> Start a new task</button> : null}
           {task.rollbackOptions?.length ? <button className="btn danger" disabled={busy} onClick={rollback}><Icon name="undo" /> Roll back safe drafts</button> : null}
         </div>

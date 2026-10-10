@@ -55,7 +55,7 @@ class TaskFlow(unittest.TestCase):
     def test_small_refund_runs_without_approval(self):
         t = self.wait(self.create("Refund invoice INV-2071"), {"Completed", "Failed"})
         self.assertEqual(t["status"], "Completed")
-        self.assertIn("$640.00", t["output"])
+        self.assertIn("₹640.00", t["output"])
 
     def test_refund_over_threshold_pauses_then_resumes(self):
         tid = self.create("Issue a refund for invoice INV-2084")
@@ -66,13 +66,13 @@ class TaskFlow(unittest.TestCase):
         approvals = self.c.get("/api/approvals/?status=pending").get_json()["approvals"]
         mine = [a for a in approvals if a["taskId"] == tid]
         self.assertEqual(len(mine), 1)
-        self.assertEqual((mine[0]["amount"], mine[0]["risk"]), ("$2,480.00", "Medium"))
+        self.assertEqual((mine[0]["amount"], mine[0]["risk"]), ("₹2,480.00", "Medium"))
 
         resume_task(self.app, tid, True, "Test Manager")
         t = self.wait(tid, {"Completed", "Failed"})
         self.assertEqual(t["status"], "Completed")
         self.assertTrue(all(s["state"] == "done" for s in t["steps"]))
-        self.assertIn("Refund of $2,480.00", t["output"])
+        self.assertIn("Refund of ₹2,480.00", t["output"])
 
     def test_rejection_skips_remaining_steps(self):
         tid = self.create("Issue a refund for invoice INV-2084")

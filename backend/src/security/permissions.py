@@ -49,7 +49,7 @@ class Decision:
 
 
 def _money(v):
-    return f"${v:,.2f}"
+    return f"₹{v:,.2f}"
 
 
 def check(tool, args, ctx, policy=None):
@@ -110,7 +110,7 @@ def check(tool, args, ctx, policy=None):
                 "High" if pct > discount_limit else "Medium",
                 reason,
                 f"Send a reply to <strong>{company}</strong>" + (f" that discusses a {pct:g}% discount." if pct else "."),
-                f"${price:,} / yr" if price else (f"{pct:g}% off" if pct else "Reply"),
+                f"₹{price:,} / yr" if price else (f"{pct:g}% off" if pct else "Reply"),
                 f"{reason}.\n\nDraft: “{reply.get('subject', '')}”\n{reply.get('body', '')}",
             )
 

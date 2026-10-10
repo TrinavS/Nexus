@@ -14,7 +14,7 @@ export const INSERTABLE = ['retrieval', 'agent', 'condition', 'approval', 'actio
 
 export const FIELDS = {
   discount_pct: { label: 'Requested discount (%)', numeric: true },
-  annual_price: { label: 'Customer annual price ($)', numeric: true },
+  annual_price: { label: 'Customer annual price (₹)', numeric: true },
   intent: { label: 'What the customer wants', numeric: false },
 }
 export const INTENTS = ['pricing', 'renewal', 'support', 'other']
