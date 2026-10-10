@@ -11,6 +11,7 @@ import StageTag from '../components/crm/StageTag'
 import { initials, money } from '../components/crm/crmFormat'
 import { useToast } from '../context/toast'
 import { useApi } from '../hooks/useApi'
+import FollowUpQueue from '../components/crm/FollowUpQueue'
 
 const PAGE = 50
 
@@ -67,6 +68,8 @@ export default function Crm() {
         <Metric label="Active conversations" value={summary ? String(summary.activeConversations) : '—'} note="skipped by follow-up campaigns" icon="mail" />
         <Metric label="Customers" value={summary ? String(summary.byStage.Customer) : '—'} note={summary ? `${summary.byStage.Lost} lost` : ''} icon="check" />
       </div>
+
+      <FollowUpQueue onOpen={open} />
 
       {summary?.samples ? (
         <div className="crm-sample">

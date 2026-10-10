@@ -23,7 +23,7 @@ def resolve_assignee(db, value):
 
 
 def create_task(db, *, title, description="", priority="medium", due_at=None, assignee=None,
-                created_by="Workspace admin", source="Manual"):
+                created_by="Workspace admin", source="Manual", contact_id=None):
     title = str(title or "").strip()
     description = str(description or "").strip()
     if not title:
@@ -48,9 +48,9 @@ def create_task(db, *, title, description="", priority="medium", due_at=None, as
     assignee_id = resolve_assignee(db, assignee)
     now = now_iso()
     cur = db.execute(
-        "INSERT INTO team_tasks (title, description, status, priority, due_at, assignee_id, created_by, source, created_at, updated_at) "
-        "VALUES (?,?, 'todo', ?,?,?,?,?,?,?)",
-        (title, description, priority, due_at, assignee_id, str(created_by)[:100], str(source)[:100], now, now),
+        "INSERT INTO team_tasks (title, description, status, priority, due_at, assignee_id, created_by, source, created_at, updated_at, contact_id) "
+        "VALUES (?,?, 'todo', ?,?,?,?,?,?,?,?)",
+        (title, description, priority, due_at, assignee_id, str(created_by)[:100], str(source)[:100], now, now, contact_id),
     )
     task_id = cur.lastrowid
     db.commit()

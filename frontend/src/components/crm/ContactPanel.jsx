@@ -5,10 +5,11 @@ import Badge from '../ui/Badge'
 import Icon from '../../icons/Icon'
 import { useToast } from '../../context/toast'
 import { useApi } from '../../hooks/useApi'
+import NextAction from './NextAction'
 import StageTag from './StageTag'
 import { initials, money } from './crmFormat'
 
-const KIND_ICON = { note: 'file', email: 'mail', inquiry: 'spark', stage: 'arrow', created: 'plus', webinar: 'calendar' }
+const KIND_ICON = { note: 'file', email: 'mail', inquiry: 'spark', stage: 'arrow', created: 'plus', webinar: 'calendar', draft: 'mail', task: 'tasks' }
 const changed = () => window.dispatchEvent(new Event('nexus:changed'))
 
 export default function ContactPanel({ id, stages, onClose }) {
@@ -112,6 +113,8 @@ export default function ContactPanel({ id, stages, onClose }) {
             </div>
 
             <div className="crm-panel-body">
+              <NextAction contactId={id} />
+
               <section>
                 <h3>DETAILS</h3>
                 <div className="crm-grid">
@@ -294,7 +297,10 @@ export default function ContactPanel({ id, stages, onClose }) {
                       <i className={a.kind}>
                         <Icon name={KIND_ICON[a.kind] || 'spark'} />
                       </i>
-                      <p>{a.summary}</p>
+                      <p>
+                        {a.summary}
+                        {a.kind === 'draft' ? <span className="nba-tag notsent">Draft · not sent</span> : null}
+                      </p>
                       <small>
                         {a.author} · {a.ago}
                         {a.taskId ? (

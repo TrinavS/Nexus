@@ -15,6 +15,8 @@ NUMERIC = {
     "discount_limit_pct": (15, 0, 100, False),
     "invoice_review_threshold": (5000, 0, 10_000_000, False),
     "minutes_saved_per_task": (10, 1, 240, True),
+    "nba_stale_days_late": (5, 1, 90, True),         # next-best-action: days of silence before a Proposal sent / Negotiation lead is neglected
+    "nba_stale_days_early": (10, 1, 90, True),       # ...and before any earlier-stage lead is
 }
 PLAN_REVIEW_MODES = ("writes", "always", "off")
 # Actions that change records. An admin can require approval for any of them, or switch an action off for the AI altogether.

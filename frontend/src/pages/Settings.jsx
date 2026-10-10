@@ -19,6 +19,8 @@ const NUMBER_FIELDS = [
   ['refund_high_risk_threshold', 'Refunds above this are marked high risk', '$', 'Must be at least the review amount.'],
   ['discount_limit_pct', 'Discounts above this need a manager', '%', 'Applies to offers and to workflow replies.'],
   ['invoice_review_threshold', 'Invoices above this need a manager', '$', 'Larger invoices are reviewed before they are issued.'],
+  ['nba_stale_days_late', 'Days of silence before a Proposal sent or Negotiation lead needs a follow-up', '', 'Next-best-action flags the lead after this many days without contact.'],
+  ['nba_stale_days_early', 'Days of silence before an earlier-stage lead needs a follow-up', '', 'Applies to New lead, Qualified and Demo scheduled.'],
 ]
 
 export default function Settings() {

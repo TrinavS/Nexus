@@ -393,7 +393,8 @@ CREATE TABLE IF NOT EXISTS team_tasks (
     source      TEXT NOT NULL DEFAULT 'Manual',
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL,
-    completed_at TEXT
+    completed_at TEXT,
+    contact_id  INTEGER REFERENCES contacts(id) ON DELETE SET NULL     -- the CRM contact this task is about, if any
 );
 CREATE INDEX IF NOT EXISTS idx_team_tasks_status ON team_tasks(status, due_at);
 CREATE INDEX IF NOT EXISTS idx_team_tasks_assignee ON team_tasks(assignee_id, status);
@@ -555,6 +556,46 @@ CREATE TABLE IF NOT EXISTS order_notifications (     -- updates sent to customer
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS nba_recommendations (       -- next-best-action suggestions. Nothing here runs until a person approves it.
+    id          INTEGER PRIMARY KEY,
+    contact_id  INTEGER NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+    action      TEXT NOT NULL,                         -- create_task | prepare_followup_email | schedule_reminder
+    status      TEXT NOT NULL DEFAULT 'pending',       -- pending | approved | rejected | superseded
+    title       TEXT NOT NULL,
+    reasons_json  TEXT NOT NULL DEFAULT '[]',          -- why, in plain words
+    evidence_json TEXT NOT NULL DEFAULT '[]',          -- the business records the reasons rest on
+    task_title  TEXT NOT NULL DEFAULT '',              -- for task and reminder actions: what would be created (editable until approved)
+    task_description TEXT NOT NULL DEFAULT '',
+    task_priority TEXT NOT NULL DEFAULT 'medium',
+    task_due_at TEXT,
+    created_at  TEXT NOT NULL,
+    decided_by  TEXT,
+    decided_at  TEXT,
+    decision_note TEXT NOT NULL DEFAULT '',
+    result_json TEXT NOT NULL DEFAULT '{}'             -- what approving it did: the task id, or the saved draft id
+);
+CREATE INDEX IF NOT EXISTS idx_nba_contact ON nba_recommendations(contact_id, id);
+CREATE INDEX IF NOT EXISTS idx_nba_status ON nba_recommendations(status, contact_id);
+
+CREATE TABLE IF NOT EXISTS nba_drafts (                -- every version of every draft (edits and regenerations add rows; nothing is overwritten)
+    id          INTEGER PRIMARY KEY,
+    recommendation_id INTEGER NOT NULL REFERENCES nba_recommendations(id) ON DELETE CASCADE,
+    contact_id  INTEGER NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+    version     INTEGER NOT NULL,
+    subject     TEXT NOT NULL,
+    body        TEXT NOT NULL,
+    author      TEXT NOT NULL,                         -- the model name, 'built-in template', or the person who edited it
+    kind        TEXT NOT NULL,                         -- model | template | user
+    instruction TEXT NOT NULL DEFAULT '',              -- what the person asked for when regenerating
+    warnings_json TEXT NOT NULL DEFAULT '[]',          -- things the draft says that no record supports
+    saved       INTEGER NOT NULL DEFAULT 0,            -- 1 once approved and filed on the contact
+    delivery    TEXT NOT NULL DEFAULT 'not_sent',      -- not_sent: nothing in Nexus sends these emails
+    created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_nba_drafts ON nba_drafts(recommendation_id, version);
+CREATE INDEX IF NOT EXISTS idx_nba_drafts_contact ON nba_drafts(contact_id, saved);
+CREATE INDEX IF NOT EXISTS idx_team_tasks_contact ON team_tasks(contact_id, status);
+
 """
 
 
@@ -590,6 +631,7 @@ MIGRATIONS = [
     ("task_steps", "retry_safe", "INTEGER NOT NULL DEFAULT 0"),
     ("task_steps", "started_at", "TEXT"),
     ("task_steps", "finished_at", "TEXT"),
+    ("team_tasks", "contact_id", "INTEGER"),
     ("campaigns", "origin_task_id", "TEXT"),
     ("webinars", "origin_task_id", "TEXT"),
 ]
