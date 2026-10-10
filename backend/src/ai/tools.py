@@ -9,7 +9,10 @@ from dataclasses import dataclass
 
 from datetime import datetime, timedelta
 
-from .. import crm, marketing, webinars
+from flask import current_app
+
+from .. import billing, crm, events, marketing, webinars
+from ..timefmt import ago, day_label, now_iso
 from . import llm
 from .ollama import OllamaError
 
@@ -134,11 +137,21 @@ def send_emails(args, ctx, db):
     return f"{len(drafts)} emails queued in demo mode · nothing left this workspace · logged in the CRM"
 
 
+def _stored_invoice(db, number):
+    return db.execute("SELECT * FROM customer_invoices WHERE number = ?", (str(number or "").upper(),)).fetchone()
+
+
 @tool("get_invoice", "file", "Look up an invoice. args: invoice_id")
 def get_invoice(args, ctx, db):
-    inv = INVOICES.get(str(args.get("invoice_id", "")).upper())
+    number = str(args.get("invoice_id", "")).upper()
+    row = _stored_invoice(db, number)
+    if row:
+        ctx["invoice"] = {"id": row["number"], "customer": row["customer"], "amount": row["amount_cents"] / 100, "status": row["status"].capitalize(),
+                          "note": f"Issued by {row['created_by']} on {day_label(row['created_at'])}."}
+        return f"{row['number']} · {row['customer']} · ${row['amount_cents'] / 100:,.2f} · {row['status'].capitalize()}"
+    inv = INVOICES.get(number)
     if inv is None:
-        raise ValueError(f"Invoice {args.get('invoice_id') or '(none given)'} was not found in the demo billing system.")
+        raise ValueError(f"Invoice {args.get('invoice_id') or '(none given)'} was not found in billing.")
     ctx["invoice"] = inv
     return f"{inv['id']} · {inv['customer']} · ${inv['amount']:,.2f} · {inv['status']}"
 
@@ -148,16 +161,38 @@ def issue_refund(args, ctx, db):
     amount = args.get("amount") or ctx.get("invoice", {}).get("amount")
     if not amount:
         raise ValueError("No refund amount was given.")
+    row = _stored_invoice(db, args.get("invoice_id") or ctx.get("invoice", {}).get("id"))
+    if row:                                      # an invoice issued from this workspace: the refund is recorded on it
+        if row["status"] == "refunded":
+            raise ValueError(f"{row['number']} has already been refunded.")
+        if round(amount * 100) > row["amount_cents"]:
+            raise ValueError(f"{row['number']} was for ${row['amount_cents'] / 100:,.2f}, so ${amount:,.2f} can't be refunded.")
+        db.execute("UPDATE customer_invoices SET status = 'refunded' WHERE id = ?", (row["id"],))
+        db.commit()
+        if row["contact_id"]:
+            crm.log_activity(db, row["contact_id"], "note", f"Refund of ${amount:,.2f} issued on {row['number']} (Stripe test mode)", ctx.get("task_id"), "Nexus")
     return f"Refund of ${amount:,.2f} issued in Stripe test mode"
 
 
-@tool("create_invoice", "dollar", "Create an invoice. args: customer, amount")
+@tool("create_invoice", "dollar", "Create an invoice for a customer and save it in Billing. args: customer, amount. SENSITIVE above $5,000")
 def create_invoice(args, ctx, db):
-    if not args.get("customer") or not args.get("amount"):
+    customer = str(args.get("customer") or "").strip()
+    amount = args.get("amount")
+    if not customer or not amount:
         raise ValueError("An invoice needs a customer and an amount.")
-    number = f"INV-{random.randint(3000, 3999)}"
-    ctx["created_invoice"] = {"id": number, "customer": args["customer"], "amount": args["amount"]}
-    return f"{number} created for {args['customer']} · ${args['amount']:,.2f} (demo billing)"
+    if amount <= 0 or amount > 100_000_000:
+        raise ValueError("The invoice amount must be more than $0 and no more than $100,000,000.")
+    last = db.execute("SELECT MAX(CAST(SUBSTR(number, 5) AS INTEGER)) FROM customer_invoices").fetchone()[0] or 3000
+    number = f"INV-{last + 1}"
+    contact = crm.find_by_company(db, customer) or db.execute("SELECT * FROM contacts WHERE name = ? COLLATE NOCASE LIMIT 1", (customer,)).fetchone()
+    db.execute("INSERT INTO customer_invoices (number, customer, contact_id, amount_cents, created_by, created_at, task_id) VALUES (?,?,?,?,?,?,?)",
+               (number, customer, contact["id"] if contact else None, round(amount * 100), ctx.get("actor") or current_app.config["CURRENT_USER"], now_iso(), ctx.get("task_id")))
+    db.commit()
+    events.emit(db, "invoice.created", {"number": number, "customer": customer, "amount": amount, "contact_id": contact["id"] if contact else ""})
+    if contact:
+        crm.log_activity(db, contact["id"], "note", f"Invoice {number} issued for ${amount:,.2f}", ctx.get("task_id"), "Nexus")
+    ctx["created_invoice"] = {"id": number, "customer": customer, "amount": amount}
+    return f"{number} created for {customer} · ${amount:,.2f}" + (" · linked to their CRM record" if contact else " · no matching CRM contact")
 
 
 @tool("send_discount_offer", "mail", "Prepare and send a discounted renewal/sales offer to ONE account in a single step. args: customer, discount_pct. SENSITIVE above 15%")
@@ -213,16 +248,23 @@ def answer_question(args, ctx, db):
         return f"From “{doc['name']}”: " + " ".join(re.split(r"(?<=\.)\s+", doc["content"])[:2])
 
 
-@tool("create_campaign_draft", "mail", "Draft a marketing email campaign for a goal. Only a draft: a manager must still approve the launch. args: query (the goal), title (campaign name)")
+@tool("create_campaign_draft", "mail", "Draft a marketing email campaign for a goal. Only a draft: a manager must still approve the launch. args: query (the goal), title (campaign name), stage (audience: a pipeline stage)")
 def create_campaign_draft(args, ctx, db):
     goal = str(args.get("query") or args.get("message") or "").strip()[:300]
     if not goal:
         raise ValueError("Say what the campaign should achieve.")
     name = str(args.get("title") or goal).strip()[:80]
     steps, by = marketing.draft_steps(db, goal, 3)
-    campaign_id = marketing.create(db, name, goal, steps, marketing.default_audience(), "Sales Agent")
+    aud = marketing.default_audience()
+    stage = args.get("stage")
+    if stage:
+        if not crm.match_stage(stage):
+            raise ValueError(f"“{stage}” isn't a pipeline stage. Use one of: {', '.join(crm.STAGES)}.")
+        aud["stages"] = [crm.match_stage(stage)]
+    campaign_id = marketing.create(db, name, goal, steps, aud, "Sales Agent")
     ctx["campaign_id"] = campaign_id
-    return f"Draft “{name}” created with {len(steps)} emails ({by}). Review it and launch it on the Marketing page; launching needs a manager’s approval."
+    who = f" for contacts in “{aud['stages'][0]}”" if stage else ""
+    return f"Draft “{name}” created{who} with {len(steps)} emails ({by}). Review it and launch it on the Marketing page; launching needs a manager’s approval."
 
 
 @tool("create_webinar_draft", "calendar", "Draft a webinar (title, description, agenda) a week from now. Only a draft: a person publishes it. args: query (the topic), title")
@@ -237,6 +279,189 @@ def create_webinar_draft(args, ctx, db):
                                "durationMin": 45, "capacity": min(100, webinars.attendee_cap(db))}, "Sales Agent")
     ctx["webinar_id"] = wid
     return f"Draft “{title}” created for {start.strftime('%b')} {start.day} at 10:00 AM ({by}). Review the details and publish it on the Webinars page."
+
+
+# --- contacts ----------------------------------------------------------------------------------
+
+@tool("create_contact", "users", "Add a person to the CRM as a lead. args: name, company, email, phone, stage")
+def create_contact(args, ctx, db):
+    name, company = str(args.get("name") or "").strip(), str(args.get("company") or "").strip() or "Not provided"
+    email, phone = str(args.get("email") or "").strip(), str(args.get("phone") or "").strip()
+    if not name:
+        raise ValueError("A contact needs a name.")
+    if len(name) > 80 or len(company) > 80 or len(phone) > 40 or len(email) > 120:
+        raise ValueError("One of the contact's details is too long.")
+    if email and not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+        raise ValueError("That email address doesn't look right.")
+    stage = crm.match_stage(args.get("stage")) if args.get("stage") else "New lead"
+    if stage is None:
+        raise ValueError(f"“{args.get('stage')}” isn't a pipeline stage. Use one of: {', '.join(crm.STAGES)}.")
+    dup = (db.execute("SELECT * FROM contacts WHERE email = ? COLLATE NOCASE", (email,)).fetchone() if email else None) or \
+        db.execute("SELECT * FROM contacts WHERE name = ? COLLATE NOCASE AND company = ? COLLATE NOCASE", (name, company)).fetchone()
+    if dup:
+        raise ValueError(f"{dup['name']} ({dup['company']}) is already in the CRM, so nobody was added.")
+    billing.enforce(db, "contacts")
+    user = current_app.config["CURRENT_USER"]
+    cid = crm.add_contact(db, name, company, email, phone, stage, user, "Nexus Agent" if not ctx.get("actor") else f"Automation: {ctx['actor']}"[:60])
+    crm.log_activity(db, cid, "created", f"Added to the CRM as {stage.lower()} by " + (f"the automation “{ctx['actor']}”" if ctx.get("actor") else "the Nexus agent"), ctx.get("task_id"), "Nexus")
+    ctx["contact_id"] = cid
+    return f"{name} · {company} added to the CRM as {stage.lower()} · owner {user}"
+
+
+# --- reading data across the modules --------------------------------------------------------------
+# These only read. They return plain facts counted from the database, so an answer can't contain an invented number.
+
+_GENERIC = {"lead", "leads", "contact", "contacts", "customer", "customers", "crm", "all", "everyone", "everything", "pipeline", "deals", "deal", "people", "prospects"}
+
+
+def _term(args):
+    t = str(args.get("query") or "").strip()
+    return "" if t.lower() in _GENERIC or crm.match_stage(t) else t[:80]     # a stage name in `query` is a filter, not a person
+
+
+def _money(cents):
+    return f"${cents / 100:,.2f}"
+
+
+@tool("query_crm", "users", "Read CRM data: how many contacts, by stage, pipeline value, or the status of one person or company. args: query (a name or company), stage, days (added in the last N days)")
+def query_crm(args, ctx, db):
+    where, params, desc = [], [], []
+    if not args.get("stage") and crm.match_stage(args.get("query")):
+        args = {**args, "stage": args["query"]}
+    if args.get("stage"):
+        stage = crm.match_stage(args["stage"])
+        if stage is None:
+            raise ValueError(f"“{args['stage']}” isn't a pipeline stage. Use one of: {', '.join(crm.STAGES)}.")
+        where.append("stage = ?")
+        params.append(stage)
+        desc.append(f"in “{stage}”")
+    term = _term(args)
+    if term:
+        where.append("(name LIKE ? OR company LIKE ? OR email LIKE ? OR owner LIKE ?)")
+        params += [f"%{term}%"] * 4
+        desc.append(f"matching “{term}”")
+    if args.get("days"):
+        where.append("created_at >= ?")
+        params.append(crm.days_ago_iso(int(args["days"])))
+        desc.append(f"added in the last {int(args['days'])} days")
+    rows = db.execute("SELECT * FROM contacts" + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY updated_at DESC", params).fetchall()
+    label = " ".join(desc)
+    if not rows:
+        return f"No contacts {label}.".replace("  ", " ")
+    ctx["found_contacts"] = [{"id": r["id"], "name": r["name"], "company": r["company"], "stage": r["stage"]} for r in rows[:50]]
+    lines = [f"{len(rows)} contact{'s' if len(rows) != 1 else ''} {label}.".replace(" .", ".")]
+    if term and len(rows) <= 3:
+        for r in rows:
+            open_conv = db.execute("SELECT COUNT(*) FROM conversations WHERE contact_id = ? AND status != 'resolved'", (r["id"],)).fetchone()[0]
+            last = db.execute("SELECT summary, created_at FROM crm_activities WHERE contact_id = ? ORDER BY created_at DESC, id DESC LIMIT 1", (r["id"],)).fetchone()
+            lines.append(f"{r['name']} · {r['company']} · {r['stage']} · owner {r['owner'] or 'none'}"
+                         + (f" · {r['plan'] or 'plan'} {'$' + format(r['annual_price'], ',.0f') + '/yr' if r['annual_price'] else ''}" if r["annual_price"] else "")
+                         + f" · last contacted {ago(r['last_contacted_at']) if r['last_contacted_at'] else 'never'}"
+                         + (f" · {open_conv} open conversation{'s' if open_conv != 1 else ''}" if open_conv else "")
+                         + (f" · latest: {last['summary'][:90]}" if last else ""))
+    else:
+        by = {}
+        for r in rows:
+            by[r["stage"]] = by.get(r["stage"], 0) + 1
+        lines.append("By stage: " + ", ".join(f"{s} {by[s]}" for s in crm.STAGES if s in by))
+        open_value = sum(r["annual_price"] or 0 for r in rows if r["stage"] in crm.PIPELINE)
+        if open_value:
+            lines.append(f"Open pipeline value (contacts with a price): ${open_value:,.0f}/yr")
+        shown = rows[:8]
+        lines.append("; ".join(f"{r['name']} ({r['company']}, {r['stage']})" for r in shown) + (f"; and {len(rows) - 8} more" if len(rows) > 8 else ""))
+    return "\n".join(lines)
+
+
+@tool("query_billing", "dollar", "Read billing data: the Nexus plan and usage, invoices the workspace has issued to customers, their totals. args: query (a customer name)")
+def query_billing(args, ctx, db):
+    st = billing.state(db)
+    plan = billing.PLANS[st["plan"]]["name"]
+    lines = [f"{plan} plan · {st['status'].replace('_', ' ')} · current period ends {st['periodEnd']}"]
+    names = {"tasks": "tasks", "workflows": "workflows", "contacts": "contacts", "emails": "emails", "webinars": "webinars"}
+    lines.append("Usage: " + ", ".join(f"{names[k]} {v['used']}/{v['limit'] if v['limit'] is not None else '∞'}" for k, v in st["usage"].items() if k in names))
+    term = _term(args)
+    sql, params = "SELECT * FROM customer_invoices", []
+    if term:
+        sql += " WHERE customer LIKE ? OR number LIKE ?"
+        params = [f"%{term}%"] * 2
+    inv = db.execute(sql + " ORDER BY id DESC", params).fetchall()
+    if inv:
+        total = sum(r["amount_cents"] for r in inv if r["status"] == "issued")
+        lines.append(f"{len(inv)} customer invoice{'s' if len(inv) != 1 else ''}{' for “' + term + '”' if term else ''}: {_money(total)} issued, "
+                     f"{sum(1 for r in inv if r['status'] == 'refunded')} refunded")
+        lines.append("; ".join(f"{r['number']} {r['customer']} {_money(r['amount_cents'])} ({r['status']})" for r in inv[:5]))
+    else:
+        lines.append("No customer invoices" + (f" matching “{term}”" if term else " have been issued yet") + ".")
+    own = db.execute("SELECT * FROM invoices ORDER BY id DESC LIMIT 3").fetchall()
+    if own and not term:
+        lines.append("Nexus subscription invoices: " + "; ".join(f"{r['number']} {_money(r['amount_cents'])} ({r['status']})" for r in own))
+    ctx["billing_checked"] = True
+    return "\n".join(lines)
+
+
+@tool("query_marketing", "mail", "Read marketing data: campaigns, their status, sends and open rates. args: query (a campaign name), status")
+def query_marketing(args, ctx, db):
+    sql, params = "SELECT * FROM campaigns", []
+    where = []
+    if args.get("status"):
+        where.append("status = ?")
+        params.append(str(args["status"]).lower().replace(" ", "_"))
+    term = _term(args)
+    if term:
+        where.append("(name LIKE ? OR goal LIKE ?)")
+        params += [f"%{term}%"] * 2
+    rows = db.execute(sql + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY id DESC", params).fetchall()
+    if not rows:
+        return "No campaigns match." if where else "There are no campaigns yet."
+    ctx["found_campaigns"] = [{"id": r["id"], "name": r["name"]} for r in rows[:20]]
+    lines = [f"{len(rows)} campaign{'s' if len(rows) != 1 else ''}."]
+    for r in rows[:6]:
+        s = marketing.stats(db, r["id"])
+        lines.append(f"{r['name']} · {r['status'].replace('_', ' ')} · {s['enrolled']} recipients · {s['sent']} sent"
+                     + (f" · {s['openRate']}% opened (simulated)" if s["openRate"] is not None else ""))
+    if len(rows) > 6:
+        lines.append(f"and {len(rows) - 6} more")
+    return "\n".join(lines)
+
+
+@tool("query_webinars", "calendar", "Read webinar data: upcoming and past webinars, registrations and attendance. args: query (a title), status")
+def query_webinars(args, ctx, db):
+    sql, params, where = "SELECT * FROM webinars", [], []
+    if args.get("status"):
+        where.append("status = ?")
+        params.append(str(args["status"]).lower())
+    term = _term(args)
+    if term:
+        where.append("title LIKE ?")
+        params.append(f"%{term}%")
+    rows = db.execute(sql + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY start_at DESC", params).fetchall()
+    if not rows:
+        return "No webinars match." if where else "There are no webinars yet."
+    ctx["found_webinars"] = [{"id": r["id"], "title": r["title"]} for r in rows[:20]]
+    lines = [f"{len(rows)} webinar{'s' if len(rows) != 1 else ''}."]
+    for w in rows[:6]:
+        s = webinars.stats(db, w)
+        lines.append(f"{w['title']} · {w['status']} · {day_label(w['start_at'])} · {s['signedUp']}/{w['capacity']} registered"
+                     + (f" · {s['waitlisted']} waitlisted" if s["waitlisted"] else "")
+                     + (f" · {s['attendanceRate']}% attended" if s["attendanceRate"] is not None else ""))
+    return "\n".join(lines)
+
+
+@tool("query_inbox", "chat", "Read inbox data: open customer conversations, unassigned and urgent ones. args: query (a customer name)")
+def query_inbox(args, ctx, db):
+    term = _term(args)
+    where, params = "status != 'resolved'", []
+    if term:
+        where += " AND (customer_name LIKE ? OR handle LIKE ?)"
+        params = [f"%{term}%"] * 2
+    rows = db.execute(f"SELECT * FROM conversations WHERE {where} ORDER BY CASE priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 ELSE 2 END, last_message_at DESC", params).fetchall()
+    if not rows:
+        return "No open conversations" + (f" matching “{term}”" if term else "") + "."
+    unassigned = sum(1 for r in rows if not r["assignee"])
+    urgent = [r for r in rows if r["priority"] in ("urgent", "high")]
+    lines = [f"{len(rows)} open conversation{'s' if len(rows) != 1 else ''} · {unassigned} unassigned · {len(urgent)} high priority"]
+    lines.append("; ".join(f"{r['customer_name']} ({r['channel']}, {r['priority']}, {r['intent'].replace('_', ' ')}, {r['assignee'] or 'unassigned'})" for r in rows[:6]))
+    return "\n".join(lines)
 
 
 @tool("respond", "spark", "Reply to greetings and small talk, or politely decline anything outside Nexus's scope. args: message")

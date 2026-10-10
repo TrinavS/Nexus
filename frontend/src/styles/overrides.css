@@ -18,3 +18,22 @@ a.nav-item.active {
 .timeline-step.failed .step-dot{background:#fdecea;border-color:#f0a8a0;color:#b42318}
 .timeline-step.skipped .step-name,.timeline-step.skipped .step-detail{color:#b8bdc7;text-decoration:line-through}
 .btn:disabled{opacity:.5;cursor:default}
+
+/* AI business agent panels (Command Center) */
+.ag-grow{flex:1;min-width:0}
+.ag-group{margin-bottom:14px}
+.ag-group h3{font-size:9px;letter-spacing:.07em;font-weight:800;color:#6c7486;margin:0 0 6px}
+.ag-cap{display:flex;gap:9px;align-items:flex-start;font-size:10.5px;line-height:1.5;color:#3d4556;padding:5px 0;border-top:1px solid var(--line)}
+.ag-cap:first-of-type{border-top:0}
+.ag-cap small{display:block;font-size:9.5px;color:var(--muted);margin-top:1px}
+.ag-cap small.warn{color:var(--amber)}
+.ag-cap.off{opacity:.65}
+.ag-kind{font-size:8.5px;font-weight:800;border-radius:99px;padding:2px 8px;white-space:nowrap;margin-top:1px}
+.ag-kind.read{background:#edf3ff;color:#34609f}
+.ag-kind.action{background:#f1eeff;color:#6b54e3}
+.ag-recent{margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}
+.ag-run{display:flex;gap:10px;align-items:center;width:100%;text-align:left;border:0;border-top:1px solid var(--line);background:transparent;padding:8px 2px;border-radius:0}
+.ag-run:first-of-type{border-top:0}
+.ag-run:hover,.ag-run.on{background:#faf9ff}
+.ag-run b{display:block;font-size:10.5px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ag-run small{font-size:9px;color:var(--muted)}

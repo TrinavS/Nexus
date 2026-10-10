@@ -3,7 +3,8 @@ from .timefmt import now_iso
 
 # What an event is about; powers the "All actions" filter on the Activity page.
 CATEGORIES = {"approval": "Approval", "data": "Data access", "action": "Action", "system": "Planning & tasks"}
-DATA_TOOLS = {"search_leads", "get_invoice", "search_vendors", "summarize_approvals", "lookup_customer"}
+DATA_TOOLS = {"search_leads", "get_invoice", "search_vendors", "summarize_approvals", "lookup_customer",
+              "query_crm", "query_billing", "query_marketing", "query_webinars", "query_inbox"}
 OTHER = {"wf_trigger": "system", "evaluate_condition": "system", "manager_review": "approval"}
 
 

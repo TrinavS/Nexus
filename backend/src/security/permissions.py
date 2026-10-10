@@ -12,14 +12,26 @@ DEFAULT_POLICY = {"refund_review_threshold": 1000, "refund_high_risk_threshold":
 
 # Tools that only talk; any agent may use them. A plan made of nothing else goes to the general-purpose Nexus Agent.
 CHAT_TOOLS = {"respond", "answer_question"}
-
-AGENT_TOOLS = {
-    "Sales Agent": {"search_leads", "draft_emails", "send_emails", "send_discount_offer", "create_campaign_draft", "create_webinar_draft"} | CHAT_TOOLS,
-    "Finance Agent": {"get_invoice", "issue_refund", "create_invoice", "summarize_approvals"} | CHAT_TOOLS,
-    "Procurement Agent": {"search_vendors"} | CHAT_TOOLS,
-    "Scheduling Agent": {"create_event"} | CHAT_TOOLS,
-    "Nexus Agent": set(CHAT_TOOLS),
+# Read-only lookups across the modules. Every agent may use them: they change nothing.
+READ_TOOLS = {"query_crm", "query_billing", "query_marketing", "query_webinars", "query_inbox"}
+# Where each tool's work lands, for the capabilities list (a tool not listed here is a Sales/Finance/... specialist action).
+MODULE_OF = {
+    "query_crm": "CRM", "search_leads": "CRM", "create_contact": "CRM", "draft_emails": "CRM", "send_emails": "CRM", "send_discount_offer": "CRM",
+    "query_billing": "Billing", "get_invoice": "Billing", "issue_refund": "Billing", "create_invoice": "Billing", "summarize_approvals": "Approvals",
+    "query_marketing": "Marketing", "create_campaign_draft": "Marketing",
+    "query_webinars": "Webinars", "create_webinar_draft": "Webinars",
+    "query_inbox": "Inbox", "create_event": "Calendar", "search_vendors": "Procurement",
 }
+
+_SPECIALISTS = {
+    "Sales Agent": {"search_leads", "create_contact", "draft_emails", "send_emails", "send_discount_offer", "create_campaign_draft", "create_webinar_draft"},
+    "Finance Agent": {"get_invoice", "issue_refund", "create_invoice", "summarize_approvals"},
+    "Procurement Agent": {"search_vendors"},
+    "Scheduling Agent": {"create_event"},
+}
+AGENT_TOOLS = {a: tools | READ_TOOLS | CHAT_TOOLS for a, tools in _SPECIALISTS.items()}
+# The Nexus Agent is the cross-module assistant: it can use every tool, so one plan can span CRM, billing, marketing and webinars.
+AGENT_TOOLS["Nexus Agent"] = set().union(*AGENT_TOOLS.values())
 
 
 # Tools that are themselves the approval point: the step pauses in place instead of adding a "Human approval" step.

@@ -185,7 +185,7 @@ class WorkflowManagement(Workflows):
         return self.c.post(url, json=body)
 
     def test_templates_and_creation(self):
-        tpls = {t["id"]: t for t in self.c.get("/api/workflows/templates").get_json()["templates"]}
+        tpls = {t["id"]: t for t in self.c.get("/api/workflows/templates").get_json()["templates"] if t["kind"] == "inquiry"}
         self.assertEqual(set(tpls), {"lead", "quick", "strict", "blank"})
         self.assertEqual(tpls["lead"]["steps"], 6)
         for tid in tpls:

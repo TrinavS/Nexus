@@ -2,7 +2,7 @@ import re
 
 from flask import Blueprint, abort, current_app, request
 
-from .. import audit, billing, crm, inbox, marketing
+from .. import audit, billing, crm, events, inbox, marketing
 from ..db import get_db
 from ..timefmt import ago, day_label, now_iso
 
@@ -121,6 +121,7 @@ def create_contact():
     db.commit()
     crm.log_activity(db, cur.lastrowid, "created", f"Added to the CRM as {values['stage'].lower()}", author=_user())
     _record(db, "Contact added", f"{values['name']} · {values['company']}", f"Stage: {values['stage']}")
+    crm.announce_created(db, cur.lastrowid)
     return crm.serialize(_get(cur.lastrowid)), 201
 
 
@@ -162,6 +163,8 @@ def update_contact(contact_id):
     if "stage" in values and values["stage"] != row["stage"]:
         crm.log_activity(db, contact_id, "stage", f"Stage: {row['stage']} → {values['stage']}", author=_user())
         _record(db, "Contact stage changed", f"{row['name']} · {row['company']}", f"{row['stage']} → {values['stage']}")
+        events.emit(db, "contact.stage_changed", {"contact_id": contact_id, "name": row["name"], "company": row["company"], "email": row["email"],
+                                                  "from_stage": row["stage"], "stage": values["stage"], "owner": row["owner"]})
     return crm.serialize(_get(contact_id))
 
 

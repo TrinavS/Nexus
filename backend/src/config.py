@@ -49,6 +49,13 @@ class Config:
     INBOX_SIMULATE = os.getenv("INBOX_SIMULATE", "1") == "1"
     INBOX_AI_AUTO = os.getenv("INBOX_AI_AUTO", "1") == "1"
 
+    # Automations: the background scheduler (schedules, delays, retries), events from other modules, the 'advance time' test control,
+    # and WORKFLOW_SYNC (run each automation inline instead of in a background thread; the tests use it)
+    WORKFLOW_SCHEDULER = os.getenv("WORKFLOW_SCHEDULER", "1") == "1"
+    WORKFLOW_EVENTS = os.getenv("WORKFLOW_EVENTS", "1") == "1"
+    WORKFLOW_SIMULATE = os.getenv("WORKFLOW_SIMULATE", "1") == "1"
+    WORKFLOW_SYNC = os.getenv("WORKFLOW_SYNC", "0") == "1"
+
     # Task execution
     STEP_DELAY = float(os.getenv("STEP_DELAY", "0.8"))  # seconds between steps so progress is visible in the UI
     OLLAMA_TIMEOUT = int(os.getenv("OLLAMA_TIMEOUT", "120"))

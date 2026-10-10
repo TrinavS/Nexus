@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import Icon from '../icons/Icon'
 import Badge from '../components/ui/Badge'
+import { Capabilities, RecentActions } from '../components/AgentPanels'
 import PageHeading from '../components/ui/PageHeading'
 import { useApi } from '../hooks/useApi'
 import { useMe } from '../hooks/useMe'
@@ -18,10 +19,15 @@ const agentIcons = {
 }
 
 const examples = [
+  'How many contacts are in Negotiation?',
+  'What is our billing usage this period?',
+  'Are there any urgent conversations in the inbox?',
+  'Add a contact Jane Doe from Acme Corp jane@acme.example',
+  'Create an invoice for Northstar Studio for $750',
+  'Check the contacts in Proposal sent and draft a campaign for them',
+  'Plan a webinar about our reporting dashboard',
   'Follow up with last week’s leads',
   'Refund invoice INV-2084',
-  'What is our refund limit?',
-  'Schedule a team meeting next week',
 ]
 
 function Message({ user, children, time, initials }) {
@@ -82,8 +88,8 @@ export default function CommandCenter() {
     <>
       <PageHeading
         eyebrow="NEXUS COMMAND CENTER"
-        title="Your AI workspace"
-        desc="Describe the outcome. Watch Nexus plan, act, and pause when your approval is needed."
+        title="Your AI business agent"
+        desc="Ask about your CRM, billing, marketing, webinars and inbox, or tell Nexus what to do. It plans the steps, runs them across modules, and pauses when your approval is needed."
       >
         <button className="btn" onClick={() => navigate('/tasks')}>
           <Icon name="clock" /> History
@@ -102,7 +108,7 @@ export default function CommandCenter() {
               </span>
               <div>
                 <h2>{task ? task.name : 'New conversation'}</h2>
-                <p>{task ? task.agent + ' · demo data, no external services' : 'Describe a task to get started'}</p>
+                <p>{task ? task.agent + ' · email and payments are simulated' : 'Describe a task to get started'}</p>
               </div>
             </div>
             {task ? <Badge status={task.status} /> : null}
@@ -112,7 +118,7 @@ export default function CommandCenter() {
             {!taskId ? (
               <div style={{ textAlign: 'center', marginTop: 36 }}>
                 <div style={{ color: '#7b8392', fontSize: 11, marginBottom: 12 }}>
-                  Describe what you want done. Nexus plans it, runs it, and pauses for you when needed. Try one:
+                  Ask a question about your business or describe what you want done. Nexus plans it, runs it, and pauses for you when needed. Follow-ups work too (“and what about Qualified?”). Try one:
                 </div>
                 <div className="chip-row" style={{ justifyContent: 'center' }}>
                   {examples.map((x) => (
@@ -207,6 +213,7 @@ export default function CommandCenter() {
                   All tasks <Icon name="arrow" size={10} />
                 </button>
               </div>
+              <RecentActions currentId={task.id} />
               {task.status === 'Failed' ? (
                 <div className="summary-box" style={{ background: '#fff5f4', borderColor: '#f6d5d1' }}>
                   <strong style={{ color: '#b42318' }}>This task failed</strong>
@@ -220,9 +227,10 @@ export default function CommandCenter() {
               ) : null}
             </>
           ) : (
-            <div style={{ color: '#9097a5', fontSize: 11, padding: 8 }}>
-              The plan and each step will appear here as soon as you start a task.
-            </div>
+            <>
+              <div style={{ color: '#9097a5', fontSize: 11, padding: '0 0 14px' }}>The plan and each step will appear here as soon as you start a task.</div>
+              <Capabilities />
+            </>
           )}
         </section>
       </div>

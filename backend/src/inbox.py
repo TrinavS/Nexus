@@ -18,7 +18,7 @@ import threading
 
 from flask import current_app
 
-from . import audit, billing, connectors, crm, inbox_ai
+from . import audit, billing, connectors, crm, events, inbox_ai
 from .db import connect
 from .timefmt import ago, day_label, now_iso
 
@@ -238,6 +238,12 @@ def receive(db, channel, handle, name, body, subject="", email="", phone="", com
         audit.log(db, "Nexus", "Inbox", "Lead created from conversation", conv["customer_name"], "Success", f"{CHANNELS[channel]} · sales inquiry", "users", None, "data")
         how = "new lead"
 
+    conv = get(db, conv["id"])
+    contact = contact_of(db, conv)
+    events.emit(db, "conversation.received", {
+        "conversation_id": conv["id"], "channel": conv["channel"], "customer_name": conv["customer_name"], "handle": conv["handle"], "subject": conv["subject"],
+        "message": body, "intent": conv["intent"], "priority": conv["priority"], "sentiment": conv["sentiment"], "contact_id": conv["contact_id"] or "",
+        "company": contact["company"] if contact else "", "new_conversation": "yes" if created else "no", "assignee": conv["assignee"]})
     if app is not None and app.config.get("INBOX_AI_AUTO"):
         refine_async(app, conv["id"])
     return conv["id"], created, how

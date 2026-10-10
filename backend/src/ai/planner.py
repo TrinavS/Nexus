@@ -1,7 +1,8 @@
 """Turn a request into a validated plan: Ollama first, rule-based fallback if it is unavailable."""
 import re
 
-from ..security.permissions import AGENT_TOOLS, CHAT_TOOLS
+from .. import crm
+from ..security.permissions import AGENT_TOOLS, CHAT_TOOLS, READ_TOOLS
 from . import llm
 from .ollama import OllamaBadOutput, OllamaError
 from .prompts import planner_system_prompt
@@ -11,6 +12,7 @@ MAX_STEPS = 6
 _ARG_TYPES = {
     "query": "string", "days": "number", "invoice_id": "string", "amount": "number", "customer": "string",
     "discount_pct": "number", "title": "string", "when": "string", "message": "string",
+    "stage": "string", "name": "string", "company": "string", "email": "string", "phone": "string", "status": "string",
 }
 
 PLAN_SCHEMA = {
@@ -37,17 +39,23 @@ PLAN_SCHEMA = {
 }
 
 
+_SPECIALIST_TOOLS = {a: t for a, t in AGENT_TOOLS.items() if a != "Nexus Agent"}
+
+
 class PlanError(Exception):
     pass
 
 
-def make_plan(text):
+def make_plan(text, history=""):
     """Returns (plan, source). `source` says who produced it, for the audit log.
 
     A malformed model reply gets one retry with the problem spelled out; an unreachable model goes
     straight to the rule-based fallback.
     """
-    messages = [{"role": "system", "content": planner_system_prompt()}, {"role": "user", "content": text}]
+    system = planner_system_prompt()
+    if history:   # earlier requests in this conversation, so "send them an invoice" can be resolved
+        system += "\n\nRecent conversation, oldest first (use it only to resolve words like 'them', 'that campaign', 'the same customer'):\n" + history
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": text}]
     problem = None
     for attempt in range(2):
         try:
@@ -59,7 +67,7 @@ def make_plan(text):
         except OllamaError as e:  # unreachable
             problem = e
             break
-    return validate_plan(fallback_plan(text), text), f"rule-based fallback ({problem})"
+    return validate_plan(fallback_plan(text, history), text), f"rule-based fallback ({problem})"
 
 
 def _clean_args(args):
@@ -72,6 +80,10 @@ def _clean_args(args):
             except (TypeError, ValueError):
                 continue
         elif kind == "string" and v not in (None, ""):
+            if k == "stage":                       # a model may invent a stage; only real pipeline stages get through
+                v = crm.match_stage(str(v))
+                if v is None:
+                    continue
             out[k] = str(v)
     return out
 
@@ -92,28 +104,56 @@ def validate_plan(raw, text):
     if not steps:
         raise PlanError("plan has no usable steps")
 
-    needed = {s["tool"] for s in steps} - CHAT_TOOLS
+    _fill_missing_args(steps, text)
+    steps = _drop_idle_reads(steps, text)
+    needed = {s["tool"] for s in steps} - CHAT_TOOLS - READ_TOOLS
     agent = raw.get("agent")
     notes = []
     if not needed:  # talking only: the general-purpose agent handles it
         agent = "Nexus Agent"
-    elif agent not in AGENT_TOOLS or not needed <= AGENT_TOOLS[agent]:
-        covering = [a for a, t in AGENT_TOOLS.items() if a != "Nexus Agent" and needed <= t]
+    elif agent not in AGENT_TOOLS or not needed <= AGENT_TOOLS[agent] or (agent == "Nexus Agent" and len({a for a, t in _SPECIALIST_TOOLS.items() if needed & t}) <= 1):
+        covering = [a for a, t in _SPECIALIST_TOOLS.items() if needed <= t | READ_TOOLS | CHAT_TOOLS]
         if covering:
-            if agent in AGENT_TOOLS:
+            if agent in AGENT_TOOLS and agent != "Nexus Agent":
                 notes.append(f"{agent} can't use all planned tools; reassigned to {covering[0]}")
             agent = covering[0]
-        else:  # mixed bag: keep the agent that covers the most steps and drop the rest
-            agent = agent if agent in AGENT_TOOLS and agent != "Nexus Agent" else max(
-                (a for a in AGENT_TOOLS if a != "Nexus Agent"), key=lambda a: len(needed & AGENT_TOOLS[a]))
-            dropped = [s["name"] for s in steps if s["tool"] not in AGENT_TOOLS[agent]]
-            steps = [s for s in steps if s["tool"] in AGENT_TOOLS[agent]]
-            notes.append(f"Dropped steps {agent} may not run: {', '.join(dropped)}")
+        else:  # the work spans several specialists: the cross-module Nexus Agent runs it
+            agent = "Nexus Agent"
     if not steps:
         raise PlanError("no steps left after permission check")
 
     title = str(raw.get("title") or text)[:80]
     return {"title": title, "agent": agent, "summary": str(raw.get("summary") or "")[:300], "steps": steps[:MAX_STEPS], "notes": notes}
+
+
+_ASKS_TO_LOOK = re.compile(r"\b(check|look|find|show|list|see|how many|who|which|what|review|first|then|compare|count|status)\b")
+
+
+def _drop_idle_reads(steps, text):
+    """A read step before an action does nothing unless the person asked to look (no action consumes what a read found), so models' padding is removed."""
+    acts = [s for s in steps if s["tool"] not in READ_TOOLS and s["tool"] not in CHAT_TOOLS]
+    if acts and len(acts) < len(steps) and not _ASKS_TO_LOOK.search(text.lower()):
+        kept = [s for s in steps if s["tool"] not in READ_TOOLS]
+        return kept or steps
+    return steps
+
+
+_FILLABLE = {"create_invoice", "create_contact", "issue_refund", "get_invoice"}
+
+
+def _fill_missing_args(steps, text):
+    """Models sometimes drop details the request plainly contains (an amount, a name). Fill only what is missing, from the request text itself."""
+    if not any(s["tool"] in _FILLABLE for s in steps):
+        return
+    try:
+        mine = {}
+        for fb in fallback_plan(text)["steps"]:
+            mine.setdefault(fb["tool"], fb["args"])
+    except Exception:
+        return
+    for s in steps:
+        for k, v in mine.get(s["tool"], {}).items() if s["tool"] in _FILLABLE else ():
+            s["args"].setdefault(k, v)
 
 
 # --- fallback -------------------------------------------------------------------------------
@@ -123,7 +163,89 @@ def _num(text, pattern):
     return float(m.group(1).replace(",", "")) if m else None
 
 
-def fallback_plan(text):
+
+# --- cross-module requests (reading data, creating contacts, combining modules) ---------------------
+
+_QUERY_START = re.compile(r"^(how many|how much|how is|how are|show|list|what|which|who|any|give me|tell me|find|get|count|summari[sz]e|do we|are there|is there|check|status)\b")
+_ACTION_WORDS = ("follow up", "follow-up", "send ", "email them", "draft", "create", "add ", "schedule", "launch", "refund", "write", "set up", "plan a")
+_MODULES = [  # first match wins
+    ("query_inbox", ("inbox", "conversation", "messages", "unread", "whatsapp", "support ticket")),
+    ("query_webinars", ("webinar", "registrant", "attendee")),
+    ("query_marketing", ("campaign", "newsletter", "open rate", "marketing")),
+    ("query_billing", ("billing", "invoice", "subscription", "usage", "revenue", "payment", "our plan")),
+    ("query_crm", ("contact", "lead", "customer", "pipeline", "crm", "deal", "prospect", "people")),
+]
+_NAME = r"([A-Z][\w&'.-]*(?:\s+[A-Z][\w&'.-]*)*)"
+
+
+def _days(t):
+    m = re.search(r"(?:last|past)\s+(\d+)\s+days?", t)
+    if m:
+        return int(m.group(1))
+    return 7 if re.search(r"this week|last week|past week", t) else 30 if "this month" in t else 1 if "today" in t else None
+
+
+def _stage(t):
+    return next((s for s in crm.STAGES if s.lower() in t), None)
+
+
+def _subject(text):
+    """The name or company a question is about: quoted text, or capitalised words after about/for/at/from/with."""
+    q = re.search(r"[\"“]([^\"”]+)[\"”]", text)
+    if q:
+        return q.group(1)[:80]
+    m = re.search(r"\b(?:about|for|at|from|with|on|of)\s+" + _NAME, text)
+    return m.group(1) if m and m.group(1).lower() not in ("crm", "nexus") else None
+
+
+def _module_plan(text, t, invoice_id, amount, customer):
+    def step(label, detail, tool, **args):
+        return {"name": label, "detail": detail, "tool": tool, "args": {k: v for k, v in args.items() if v not in (None, "")}}
+
+    email = re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+", text)
+    phone = re.search(r"\+?\d[\d\s().-]{7,}\d", text)
+    stage = _stage(t)
+
+    # add a person to the CRM (optionally followed by an invoice for them)
+    if re.search(r"\b(add|create|new|save)\b.*\b(contact|lead)\b", t) and "campaign" not in t:
+        m = re.search(r"(?:contact|lead)\s+(?:called |named )?" + _NAME, text)
+        name = m.group(1) if m else None
+        c = re.search(r"\b(?:at|from|of|company)\s+" + _NAME, text)
+        company = c.group(1) if c else None
+        if name and company and name.endswith(company):
+            name = name[: -len(company)].strip() or None
+        steps = [step("Add the contact", "Create the CRM record", "create_contact", name=name, company=company, email=email.group(0) if email else None,
+                      phone=phone.group(0).strip() if phone else None, stage=_stage(t))]
+        if "invoice" in t and amount is not None:
+            steps.append(step("Create the invoice", "Issue it and link it to the CRM record", "create_invoice", customer=company or name, amount=amount))
+        return {"title": f"Add contact · {name or 'new'}", "agent": "Nexus Agent", "steps": steps}
+
+    # read data
+    if (_QUERY_START.match(t) or t.rstrip().endswith("?")) and not any(w in t for w in _ACTION_WORDS):
+        if invoice_id:
+            return {"title": f"Look up {invoice_id}", "agent": "Finance Agent",
+                    "steps": [step("Retrieve invoice details", f"Read {invoice_id} from billing", "get_invoice", invoice_id=invoice_id)]}
+        for tool, words in _MODULES:
+            if any(w in t for w in words):
+                subject = _subject(text)
+                args = {"query": subject}
+                if tool == "query_crm":
+                    args.update(stage=stage, days=_days(t))
+                if tool in ("query_marketing", "query_webinars"):
+                    args["status"] = next((w for w in ("running", "draft", "paused", "completed", "cancelled", "scheduled", "live") if w in t), None)
+                label = tool[len("query_"):].replace("crm", "CRM").capitalize()
+                return {"title": text[:60], "agent": "Nexus Agent",
+                        "steps": [step(f"Read {label} data", "Count it straight from the workspace", tool, **args)]}
+
+    # read, then act on what was found (a stage's contacts -> a campaign for them)
+    if stage and any(w in t for w in ("campaign", "newsletter", "drip")) and any(w in t for w in ("create", "draft", "write", "start")):
+        return {"title": f"Campaign for “{stage}”", "agent": "Nexus Agent", "steps": [
+            step("Check who is in the stage", f"Count contacts in “{stage}”", "query_crm", stage=stage),
+            step("Draft the campaign", "Write the emails for a manager to review", "create_campaign_draft", query=text[:300], stage=stage)]}
+    return None
+
+
+def fallback_plan(text, history=""):
     t = text.lower()
     inv = re.search(r"inv-\d+", t)
     invoice_id = inv.group(0).upper() if inv else None
@@ -139,6 +261,9 @@ def fallback_plan(text):
     if re.match(r"(hi|hello|hey|good (morning|afternoon|evening)|thanks|thank you)\b", t):
         return {"title": "Greeting", "agent": "Nexus Agent",
                 "steps": [step("Reply", "Say hello", "respond", message="Hello! I can follow up with leads, handle refunds and invoices, schedule meetings, find suppliers, or answer questions about company policy. What would you like to do?")]}
+    plan = _module_plan(text, t, invoice_id, amount, customer)
+    if plan:
+        return plan
     if not invoice_id and (t.rstrip().endswith("?") or re.match(r"(what|how|when|why|who|which|does|do|is|are|can|should)\b", t)):
         return {"title": text[:60], "agent": "Nexus Agent",
                 "steps": [step("Look up the answer", "Search the Knowledge Base", "answer_question", query=text)]}
@@ -146,7 +271,7 @@ def fallback_plan(text):
         steps = [step("Retrieve invoice details", f"Read {invoice_id or 'the invoice'} from billing", "get_invoice", invoice_id=invoice_id),
                  step("Issue refund", "Refund through Stripe test mode", "issue_refund", invoice_id=invoice_id, **({"amount": amount} if amount else {}))]
         return {"title": f"Refund request · {invoice_id or 'invoice'}", "agent": "Finance Agent", "steps": steps}
-    if "invoice" in t and ("generate" in t or "create" in t or "send" in t) and amount:
+    if "invoice" in t and ("generate" in t or "create" in t or "send" in t) and amount is not None:
         return {"title": "Create invoice", "agent": "Finance Agent",
                 "steps": [step("Create invoice", "Create the invoice in demo billing", "create_invoice", customer=customer, amount=amount)]}
     if "approval" in t:

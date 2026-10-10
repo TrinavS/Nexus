@@ -4,6 +4,8 @@
 TOOL_REQUIRES = {
     "search_leads": "CRM",
     "lookup_customer": "CRM",
+    "query_crm": "CRM",
+    "create_contact": "CRM",
     "send_emails": "Email",
     "send_discount_offer": "Email",
     "send_reply": "Email",

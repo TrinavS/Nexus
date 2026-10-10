@@ -104,6 +104,16 @@ def invoices():
     return {"invoices": [_invoice(r) for r in rows]}
 
 
+@billing_bp.get("/customer-invoices")
+def customer_invoices():
+    """Invoices this workspace has issued to its own customers (created by hand or by the assistant)."""
+    db = get_db()
+    rows = db.execute("SELECT * FROM customer_invoices ORDER BY id DESC LIMIT 100").fetchall()
+    return {"invoices": [{"number": r["number"], "customer": r["customer"], "amountCents": r["amount_cents"], "status": r["status"], "createdBy": r["created_by"],
+                          "created": day_label(r["created_at"]), "taskId": r["task_id"], "contactId": r["contact_id"]} for r in rows],
+            "totalCents": sum(r["amount_cents"] for r in rows if r["status"] == "issued")}
+
+
 @billing_bp.get("/invoices/<number>")
 def invoice(number):
     row = get_db().execute("SELECT * FROM invoices WHERE number = ?", (number,)).fetchone()

@@ -1,5 +1,5 @@
 """Human decisions on paused actions."""
-from .. import audit, marketing
+from .. import audit, events, marketing
 from ..ai.agent import resume_task
 from ..timefmt import now_iso
 
@@ -39,6 +39,12 @@ def decide(db, app, approval_id, approve, decided_by, note=""):
 
     if approval["task_id"]:
         resume_task(app, approval["task_id"], approve, decided_by)
+    if approval["run_id"]:
+        from ..automation import engine
+        engine.resume_after_approval(app, approval["run_id"], approve, decided_by, note)
+    origin = db.execute("SELECT workflow_id, depth FROM workflow_runs WHERE id = ?", (approval["run_id"],)).fetchone() if approval["run_id"] else None
+    events.emit(db, "approval.decided", {"approval_id": approval_id, "status": status, "agent": approval["agent"], "decided_by": decided_by,
+                                         "description": approval["description"], "_origin": dict(origin) if origin else None})
     if approval["campaign_id"]:
         marketing.on_decision(db, approval["campaign_id"], approve, decided_by, note)
     return db.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone()
