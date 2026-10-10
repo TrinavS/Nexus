@@ -501,7 +501,10 @@ CREATE TABLE IF NOT EXISTS workflows (
     nodes_json  TEXT NOT NULL,
     updated_by  TEXT NOT NULL,
     updated_at  TEXT NOT NULL,
-    webhook_token TEXT NOT NULL DEFAULT ''     -- secret an external system sends to trigger an Active workflow
+    webhook_token TEXT NOT NULL DEFAULT '',    -- secret an external system sends to trigger an Active workflow
+    trigger_kind TEXT,                         -- automations: manual | webhook | schedule | event (NULL for the original inquiry workflows)
+    trigger_event TEXT,
+    next_run_at TEXT
 );
 
 -- Inventory: Products & Catalogue
@@ -744,7 +747,21 @@ MIGRATIONS = [
 ]
 
 
+def _move_legacy_catalogue(db):
+    """The storefront catalogue used to be called `products`; that name now belongs to Inventory. Move an old database's rows across."""
+    cols = [r["name"] for r in db.execute("PRAGMA table_info(products)")]
+    if not cols or "sale_price" in cols:
+        return
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'store_products'").fetchone():
+        raise RuntimeError("Both a legacy `products` catalogue and `store_products` exist; resolve this by hand before starting.")
+    db.execute("DROP INDEX IF EXISTS idx_products_sku")        # these names are reused by the Inventory table
+    db.execute("DROP INDEX IF EXISTS idx_products_category")
+    db.execute("ALTER TABLE products RENAME TO store_products")
+    db.commit()
+
+
 def migrate(db):
+    _move_legacy_catalogue(db)
     audit_columns = [r["name"] for r in db.execute("PRAGMA table_info(audit_log)")]
     backfill_audit_hashes = bool(audit_columns) and "event_hash" not in audit_columns
     for table, column, definition in MIGRATIONS:
