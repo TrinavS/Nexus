@@ -1,0 +1,57 @@
+/* Inventory page. Scoped with .inv- */
+.inv-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+.inv-bar .spacer{flex:1}
+.inv-search{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:9px;padding:7px 11px;background:#fff;flex:1;min-width:200px;max-width:340px;color:#8b92a1}
+.inv-search input{border:0;outline:0;flex:1;font-size:11px;color:var(--ink);background:transparent}
+.inv-seg{display:inline-flex;gap:2px;border:1px solid var(--line);border-radius:10px;padding:3px;background:#f7f7fa;flex-wrap:wrap}
+.inv-seg button{border:0;background:transparent;border-radius:8px;padding:7px 13px;font-size:10.5px;font-weight:700;color:var(--muted);cursor:pointer;display:flex;gap:6px;align-items:center}
+.inv-seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px #1d233615}
+
+.inv-banner{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;border:1px solid #f3dca6;background:var(--amber-bg);color:#8a5d10;border-radius:12px;padding:11px 14px;font-size:10.5px;margin-bottom:14px;line-height:1.5}
+.inv-banner b{color:#7a520c}
+
+.inv-table{width:100%;border-collapse:collapse;font-size:11px}
+.inv-table th{font-size:8.5px;letter-spacing:.07em;color:#8b92a1;text-align:left;font-weight:800;padding:0 10px 9px;white-space:nowrap}
+.inv-table td{padding:11px 10px;border-top:1px solid var(--line);color:#4b5363;vertical-align:middle}
+.inv-table tr.row:hover td{background:#faf9ff}
+.inv-table code{font-size:10px;background:#f2f2f7;border-radius:5px;padding:2px 6px;color:#5b4bc4;font-weight:700}
+.inv-num{font-variant-numeric:tabular-nums;font-weight:700;color:var(--ink)}
+.inv-low{color:#c0392b;font-weight:800}
+.inv-muted{color:#a2a8b4}
+.inv-actions{display:flex;gap:4px;justify-content:flex-end}
+
+.inv-pill{display:inline-block;font-size:9px;font-weight:800;border-radius:99px;padding:3px 9px;white-space:nowrap;text-transform:capitalize}
+.inv-pill.grey{background:#f1f2f5;color:#7c8497}
+.inv-pill.green{background:#e9f7f0;color:#1e8a62}
+.inv-pill.amber{background:#fff5df;color:#b67b19}
+.inv-pill.blue{background:#e8f2fd;color:#2f6fd0}
+.inv-pill.red{background:#fdecec;color:#c0392b}
+
+.inv-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
+.inv-tile{border:1px solid var(--line);border-radius:13px;padding:13px 15px;background:#fff}
+.inv-tile span{font-size:9px;letter-spacing:.06em;font-weight:800;color:#8b92a1;text-transform:uppercase}
+.inv-tile b{display:block;font-size:20px;margin-top:6px;color:var(--ink)}
+
+.inv-grid{display:grid;grid-template-columns:1fr 1fr;gap:11px}
+.inv-field{display:flex;flex-direction:column}
+.inv-field.wide{grid-column:1/-1}
+.inv-field label{font-size:9px;font-weight:700;color:#626b7a;margin-bottom:5px}
+.inv-field input,.inv-field select,.inv-field textarea{width:100%;border:1px solid #e8e9ef;border-radius:8px;padding:8px 9px;font-size:11px;color:#4c5564;background:#fff}
+.inv-field .err{color:#c0392b;font-size:9px;margin-top:4px}
+.inv-hint{font-size:9.5px;color:#a2a8b4;margin-top:4px}
+
+.inv-lines{margin-top:6px}
+.inv-line{display:grid;grid-template-columns:2fr 70px 90px 30px;gap:8px;align-items:center;margin-bottom:8px}
+.inv-line-head{font-size:8.5px;letter-spacing:.06em;color:#8b92a1;font-weight:800;text-transform:uppercase}
+.inv-total{display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--line);margin-top:10px;padding-top:10px;font-size:12px;font-weight:800;color:var(--ink)}
+
+.inv-suggest{border:1px solid var(--line);border-radius:13px;padding:14px;background:#fff;margin-bottom:12px}
+.inv-suggest h4{margin:0 0 4px;font-size:12px}
+.inv-suggest .inv-sug-sub{font-size:10px;color:var(--muted);margin-bottom:10px}
+.inv-suggest table{width:100%;border-collapse:collapse;font-size:10.5px}
+.inv-suggest th{text-align:left;font-size:8.5px;letter-spacing:.06em;color:#8b92a1;font-weight:800;padding:0 8px 7px}
+.inv-suggest td{padding:8px;border-top:1px solid var(--line);color:#4b5363}
+
+@media(max-width:700px){.inv-grid{grid-template-columns:1fr}.inv-line{grid-template-columns:1fr 60px 80px 30px}}
+@media(max-width:900px){.inv-table .hide-sm{display:none}}
+.link-btn{border:0;background:transparent;color:var(--violet);font-size:10.5px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:4px;padding:0}
