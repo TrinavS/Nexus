@@ -501,60 +501,116 @@ CREATE TABLE IF NOT EXISTS workflows (
     nodes_json  TEXT NOT NULL,
     updated_by  TEXT NOT NULL,
     updated_at  TEXT NOT NULL,
-    webhook_token TEXT NOT NULL DEFAULT '',    -- secret an external system sends to trigger an Active workflow
-    trigger_kind TEXT,                         -- automations: manual | webhook | schedule | event (NULL for the original inquiry workflows)
-    trigger_event TEXT,
-    next_run_at TEXT
+    webhook_token TEXT NOT NULL DEFAULT ''     -- secret an external system sends to trigger an Active workflow
 );
 
+-- Inventory: Products & Catalogue
 CREATE TABLE IF NOT EXISTS products (
-    id       INTEGER PRIMARY KEY,
-    sku      TEXT NOT NULL UNIQUE,
-    name     TEXT NOT NULL,
-    category TEXT NOT NULL DEFAULT '',
-    price    REAL NOT NULL DEFAULT 0,
-    stock    INTEGER NOT NULL DEFAULT 0
+    id              INTEGER PRIMARY KEY,
+    sku             TEXT NOT NULL UNIQUE,
+    name            TEXT NOT NULL,
+    description     TEXT NOT NULL DEFAULT '',
+    category        TEXT NOT NULL DEFAULT '',
+    unit_cost       REAL NOT NULL DEFAULT 0,
+    sale_price      REAL NOT NULL DEFAULT 0,
+    reorder_point   INTEGER NOT NULL DEFAULT 10,
+    reorder_qty     INTEGER NOT NULL DEFAULT 50,
+    supplier_id     INTEGER REFERENCES suppliers(id),
+    status          TEXT NOT NULL DEFAULT 'active',
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_products_sku ON products(sku);
+CREATE INDEX IF NOT EXISTS idx_products_category ON products(category);
+CREATE INDEX IF NOT EXISTS idx_products_status ON products(status);
+
+-- Inventory: Current stock levels (one row per product)
+CREATE TABLE IF NOT EXISTS stock_levels (
+    product_id          INTEGER PRIMARY KEY REFERENCES products(id) ON DELETE CASCADE,
+    quantity_on_hand    INTEGER NOT NULL DEFAULT 0,
+    quantity_reserved   INTEGER NOT NULL DEFAULT 0,
+    quantity_available  INTEGER NOT NULL DEFAULT 0,
+    last_counted_at     TEXT,
+    updated_at          TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS orders (               -- recorded sales used by the predictive analytics demand forecast
-    id          INTEGER PRIMARY KEY,
-    number      TEXT NOT NULL UNIQUE,
-    customer    TEXT NOT NULL,
-    email       TEXT NOT NULL DEFAULT '',
-    source      TEXT NOT NULL DEFAULT 'Online store',
-    status      TEXT NOT NULL DEFAULT 'New',
-    payment     TEXT NOT NULL DEFAULT 'Pending',  -- Paid | Pending | Refunded
-    campaign_id INTEGER,
-    created_at  TEXT NOT NULL,
-    assignee    TEXT NOT NULL DEFAULT '',          -- who is fulfilling it
-    billing_synced INTEGER NOT NULL DEFAULT 0,
-    shipment_json TEXT,                            -- {carrier, tracking, stage, updated} once a label exists
-    campaign_name TEXT NOT NULL DEFAULT '',
-    is_sample   INTEGER NOT NULL DEFAULT 0,        -- the example orders the Orders page shows until you remove them
-    contact_id  INTEGER REFERENCES contacts(id) ON DELETE SET NULL   -- the CRM contact who bought
+-- Inventory: Stock movement history (append-only)
+CREATE TABLE IF NOT EXISTS stock_movements (
+    id                  INTEGER PRIMARY KEY,
+    product_id          INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    type                TEXT NOT NULL,
+    quantity            INTEGER NOT NULL,
+    reason              TEXT NOT NULL,
+    reference_id        TEXT,
+    reference_type      TEXT,
+    unit_cost           REAL,
+    created_by          TEXT NOT NULL,
+    created_at          TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_orders_created ON orders(created_at);
+CREATE INDEX IF NOT EXISTS idx_stock_movements_product ON stock_movements(product_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_stock_movements_reference ON stock_movements(reference_id, reference_type);
 
-CREATE TABLE IF NOT EXISTS order_items (
-    id       INTEGER PRIMARY KEY,
-    order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
-    sku      TEXT NOT NULL,
-    qty      INTEGER NOT NULL DEFAULT 1,
-    price    REAL NOT NULL DEFAULT 0,
-    name     TEXT NOT NULL DEFAULT ''
+-- Inventory: Suppliers
+CREATE TABLE IF NOT EXISTS suppliers (
+    id                  INTEGER PRIMARY KEY,
+    name                TEXT NOT NULL,
+    contact_name        TEXT NOT NULL DEFAULT '',
+    email               TEXT NOT NULL DEFAULT '',
+    phone               TEXT NOT NULL DEFAULT '',
+    address             TEXT NOT NULL DEFAULT '',
+    lead_time_days      INTEGER NOT NULL DEFAULT 7,
+    payment_terms       TEXT NOT NULL DEFAULT 'Net 30',
+    status              TEXT NOT NULL DEFAULT 'active',
+    notes               TEXT NOT NULL DEFAULT '',
+    created_at          TEXT NOT NULL,
+    updated_at          TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_order_items_sku ON order_items(sku);
+CREATE INDEX IF NOT EXISTS idx_suppliers_status ON suppliers(status);
 
-CREATE TABLE IF NOT EXISTS order_notifications (     -- updates sent to customers about their orders
-    id       INTEGER PRIMARY KEY,
-    order_number TEXT NOT NULL,
-    customer TEXT NOT NULL,
-    type     TEXT NOT NULL,
-    channel  TEXT NOT NULL DEFAULT 'Email',
-    label    TEXT NOT NULL DEFAULT '',             -- the time as the page showed it
-    status   TEXT NOT NULL DEFAULT 'Delivered',
-    created_at TEXT NOT NULL
+-- Inventory: Purchase Orders
+CREATE TABLE IF NOT EXISTS purchase_orders (
+    id                  INTEGER PRIMARY KEY,
+    po_number           TEXT NOT NULL UNIQUE,
+    supplier_id         INTEGER NOT NULL REFERENCES suppliers(id),
+    status              TEXT NOT NULL DEFAULT 'draft',
+    expected_date       TEXT,
+    received_date       TEXT,
+    total_amount        REAL NOT NULL DEFAULT 0,
+    notes               TEXT NOT NULL DEFAULT '',
+    created_by          TEXT NOT NULL,
+    created_at          TEXT NOT NULL,
+    updated_at          TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_po_supplier ON purchase_orders(supplier_id, status);
+CREATE INDEX IF NOT EXISTS idx_po_status ON purchase_orders(status);
+
+-- Inventory: Purchase Order Items
+CREATE TABLE IF NOT EXISTS purchase_order_items (
+    id                      INTEGER PRIMARY KEY,
+    po_id                   INTEGER NOT NULL REFERENCES purchase_orders(id) ON DELETE CASCADE,
+    product_id              INTEGER NOT NULL REFERENCES products(id),
+    quantity_ordered        INTEGER NOT NULL,
+    quantity_received       INTEGER NOT NULL DEFAULT 0,
+    unit_cost               REAL NOT NULL,
+    received_at             TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_poi_product ON purchase_order_items(product_id);
+CREATE INDEX IF NOT EXISTS idx_poi_po ON purchase_order_items(po_id);
+
+-- Inventory: Inventory Reservations (for sales orders / fulfilment)
+CREATE TABLE IF NOT EXISTS inventory_reservations (
+    id                  INTEGER PRIMARY KEY,
+    product_id          INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    order_id            TEXT NOT NULL,
+    order_type          TEXT NOT NULL DEFAULT 'sale',
+    quantity            INTEGER NOT NULL,
+    status              TEXT NOT NULL DEFAULT 'active',
+    expires_at          TEXT,
+    created_at          TEXT NOT NULL,
+    released_at         TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_reservations_product ON inventory_reservations(product_id, status);
+CREATE INDEX IF NOT EXISTS idx_reservations_order ON inventory_reservations(order_id, order_type);
 
 CREATE TABLE IF NOT EXISTS nba_recommendations (       -- next-best-action suggestions. Nothing here runs until a person approves it.
     id          INTEGER PRIMARY KEY,
@@ -687,7 +743,7 @@ def init_db(app):
     """Create tables and seed demo data on first run."""
     from .billing import ensure_subscription
     from .seed import (backfill_crm, backfill_inbox, backfill_knowledge, backfill_order_data, backfill_stage_history,
-                       backfill_webhook_tokens, backfill_workflows, seed_if_empty)
+                       backfill_webhook_tokens, backfill_workflows, seed_if_empty, backfill_inventory)
 
     path = Path(app.config["DATABASE_PATH"])
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -717,5 +773,6 @@ def init_db(app):
         backfill_workflows(db)
         backfill_webhook_tokens(db)
         backfill_inbox(db)
+        backfill_inventory(db)
         backfill_stage_history(db)
         db.commit()

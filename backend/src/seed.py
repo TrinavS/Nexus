@@ -16,7 +16,7 @@ from .workflows.templates import LEAD_QUALIFICATION
 
 def _at(days_ago, hh, mm, ss=0):
     d = datetime.now().replace(hour=hh, minute=mm, second=ss, microsecond=0) - timedelta(days=days_ago)
-    return d.isoformat(timespec="seconds")
+    return min(d, datetime.now()).isoformat(timespec="seconds")
 
 
 def _ago(minutes):
@@ -280,6 +280,111 @@ def backfill_crm(db):
     db.execute("INSERT INTO meta (key, value) VALUES ('crm_sample_seeded', '1')")
     db.execute("UPDATE integrations SET description = ?, status = ? WHERE name = 'CRM'",
                ("Contacts, pipeline and notes. Agents and workflows read from it and write back to it.", "Built in · see the CRM tab"))
+
+
+# Inventory seed data
+INVENTORY_SUPPLIERS = [
+    # name, contact_name, email, phone, address, lead_time_days, payment_terms, status, notes
+    ("PackRight Supplies", "John Packer", "john@packright.example", "555-0100", "100 Industrial Blvd, Springfield", 5, "Net 30", "active", "Eco corrugated boxes specialist"),
+    ("GreenWrap Co.", "Sarah Green", "sarah@greenwrap.example", "555-0200", "200 Recycle Way, Greenfield", 7, "Net 30", "active", "Recycled mailers and sustainable packaging"),
+    ("BoxHub", "Mike Boxer", "mike@boxhub.example", "555-0300", "300 Carton Court, Boxville", 10, "Net 45", "active", "Custom-printed cartons and bulk orders"),
+    ("OfficePro Distributors", "Lisa Office", "lisa@officepro.example", "555-0400", "400 Supply St, Officetown", 3, "Net 15", "active", "General office supplies and stationery"),
+]
+
+INVENTORY_PRODUCTS = [
+    # sku, name, description, category, unit_cost, sale_price, reorder_point, reorder_qty, supplier_name, status
+    ("BOX-001", "Corrugated Box 12x12x12", "Standard corrugated shipping box", "Packaging", 0.42, 0.85, 50, 200, "PackRight Supplies", "active"),
+    ("BOX-002", "Corrugated Box 18x18x24", "Large corrugated shipping box", "Packaging", 0.68, 1.35, 30, 100, "PackRight Supplies", "active"),
+    ("MW-001", "Recycled Mailer 6x9", "Eco-friendly poly mailer", "Packaging", 0.31, 0.65, 100, 500, "GreenWrap Co.", "active"),
+    ("MW-002", "Recycled Mailer 10x13", "Large eco-friendly poly mailer", "Packaging", 0.45, 0.95, 80, 300, "GreenWrap Co.", "active"),
+    ("CTN-001", "Custom Printed Carton 12x12", "Branded carton with logo print", "Packaging", 0.58, 1.50, 20, 100, "BoxHub", "active"),
+    ("CTN-002", "Custom Printed Carton 24x18", "Large branded carton", "Packaging", 0.92, 2.25, 15, 50, "BoxHub", "active"),
+    ("PEN-001", "Ballpoint Pens (box of 50)", "Standard blue ballpoint pens", "Office Supplies", 8.50, 18.00, 20, 100, "OfficePro Distributors", "active"),
+    ("PAD-001", "Legal Pads (dozen)", "Yellow legal writing pads", "Office Supplies", 12.00, 24.00, 15, 60, "OfficePro Distributors", "active"),
+    ("TAPE-001", "Packing Tape 2in x 110yd", "Clear packing tape rolls", "Packaging", 1.25, 2.95, 40, 200, "PackRight Supplies", "active"),
+    ("LABEL-001", "Shipping Labels 4x6 (roll of 500)", "Thermal shipping labels", "Packaging", 18.00, 35.00, 10, 50, "PackRight Supplies", "active"),
+]
+
+INVENTORY_STOCK = [
+    # sku, quantity_on_hand, quantity_reserved
+    ("BOX-001", 150, 12),
+    ("BOX-002", 45, 5),
+    ("MW-001", 300, 25),
+    ("MW-002", 95, 8),
+    ("CTN-001", 8, 2),
+    ("CTN-002", 22, 0),
+    ("PEN-001", 85, 10),
+    ("PAD-001", 40, 5),
+    ("TAPE-001", 180, 15),
+    ("LABEL-001", 5, 1),
+]
+
+INVENTORY_MOVEMENTS = [
+    # product_sku, type, quantity, reason, reference_id, reference_type, unit_cost, created_by, created_at
+    ("BOX-001", "in", 200, "purchase", "PO-2024-001", "purchase_order", 0.42, "Ava Thompson", _at(10, 9, 0)),
+    ("BOX-001", "out", 50, "sale", "SO-1001", "sales_order", 0.42, "Sales Agent", _at(5, 14, 0)),
+    ("BOX-002", "in", 100, "purchase", "PO-2024-001", "purchase_order", 0.68, "Ava Thompson", _at(10, 9, 0)),
+    ("BOX-002", "out", 55, "sale", "SO-1002", "sales_order", 0.68, "Sales Agent", _at(3, 11, 0)),
+    ("MW-001", "in", 500, "purchase", "PO-2024-002", "purchase_order", 0.31, "Ava Thompson", _at(8, 10, 0)),
+    ("MW-001", "out", 200, "sale", "SO-1003", "sales_order", 0.31, "Sales Agent", _at(2, 16, 0)),
+    ("CTN-001", "in", 50, "purchase", "PO-2024-003", "purchase_order", 0.58, "Ava Thompson", _at(12, 9, 0)),
+    ("CTN-001", "out", 42, "sale", "SO-1004", "sales_order", 0.58, "Sales Agent", _at(1, 10, 0)),
+    ("LABEL-001", "in", 50, "purchase", "PO-2024-004", "purchase_order", 18.00, "Ava Thompson", _at(15, 9, 0)),
+    ("LABEL-001", "out", 45, "sale", "SO-1005", "sales_order", 18.00, "Sales Agent", _at(0, 14, 0)),
+]
+
+
+def backfill_inventory(db):
+    """Seed inventory with demo suppliers, products, stock, and movements."""
+    if db.execute("SELECT 1 FROM meta WHERE key = 'inventory_seeded'").fetchone():
+        return
+    
+    now = datetime.now().isoformat(timespec="seconds")
+    
+    # Insert suppliers
+    supplier_ids = {}
+    for name, contact, email, phone, address, lead_time, terms, status, notes in INVENTORY_SUPPLIERS:
+        cur = db.execute(
+            "INSERT INTO suppliers (name, contact_name, email, phone, address, lead_time_days, payment_terms, status, notes, created_at, updated_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (name, contact, email, phone, address, lead_time, terms, status, notes, now, now)
+        )
+        supplier_ids[name] = cur.lastrowid
+    
+    # Insert products
+    product_ids = {}
+    for sku, name, desc, category, unit_cost, sale_price, reorder_point, reorder_qty, supplier_name, status in INVENTORY_PRODUCTS:
+        supplier_id = supplier_ids.get(supplier_name)
+        cur = db.execute(
+            "INSERT INTO products (sku, name, description, category, unit_cost, sale_price, reorder_point, reorder_qty, supplier_id, status, created_at, updated_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            (sku, name, desc, category, unit_cost, sale_price, reorder_point, reorder_qty, supplier_id, status, now, now)
+        )
+        product_ids[sku] = cur.lastrowid
+    
+    # Insert stock levels
+    for sku, on_hand, reserved in INVENTORY_STOCK:
+        product_id = product_ids.get(sku)
+        if product_id:
+            available = on_hand - reserved
+            db.execute(
+                "INSERT INTO stock_levels (product_id, quantity_on_hand, quantity_reserved, quantity_available, updated_at) "
+                "VALUES (?,?,?,?,?)",
+                (product_id, on_hand, reserved, available, now)
+            )
+    
+    # Insert stock movements
+    for sku, mtype, qty, reason, ref_id, ref_type, unit_cost, created_by, created_at in INVENTORY_MOVEMENTS:
+        product_id = product_ids.get(sku)
+        if product_id:
+            db.execute(
+                "INSERT INTO stock_movements (product_id, type, quantity, reason, reference_id, reference_type, unit_cost, created_by, created_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?)",
+                (product_id, mtype, qty, reason, ref_id, ref_type, unit_cost, created_by, created_at)
+            )
+    
+    db.execute("INSERT INTO meta (key, value) VALUES ('inventory_seeded', '1')")
+    db.commit()
 
 
 # Product catalog used by the predictive demand forecast. Always present; the orders that give it history are demo-only.

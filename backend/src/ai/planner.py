@@ -164,6 +164,16 @@ def _num(text, pattern):
     return float(m.group(1).replace(",", "")) if m else None
 
 
+def _sku(text):
+    m = re.search(r"\b([A-Z]{2,4}-\d{3})\b", text, re.I)
+    return m.group(1).upper() if m else None
+
+
+def _sku(text):
+    m = re.search(r"\b([A-Z]{2,4}-\d{3})\b", text, re.I)
+    return m.group(1).upper() if m else None
+
+
 
 # --- cross-module requests (reading data, creating contacts, combining modules) ---------------------
 
@@ -250,6 +260,7 @@ def fallback_plan(text, history=""):
     t = text.lower()
     inv = re.search(r"inv-\d+", t)
     invoice_id = inv.group(0).upper() if inv else None
+    sku = _sku(text)
     amount = _num(text, r"\$\s?([\d,]+(?:\.\d+)?)")
     customer = None
     m = re.search(r"(?:for|to)\s+([A-Z][\w&'.-]*(?:\s+[A-Z][\w&'.-]*)*)", text)
@@ -265,7 +276,7 @@ def fallback_plan(text, history=""):
 
     if re.match(r"(hi|hello|hey|good (morning|afternoon|evening)|thanks|thank you)\b", t):
         return {"title": "Greeting", "agent": "Nexus Agent",
-                "steps": [step("Reply", "Say hello", "respond", message="Hello! I can follow up with leads, handle refunds and invoices, schedule meetings, find suppliers, or answer questions about company policy. What would you like to do?")]}
+                "steps": [step("Reply", "Say hello", "respond", message="Hello! I can follow up with leads, handle refunds and invoices, schedule meetings, find suppliers, check stock, or answer questions about company policy. What would you like to do?")]}
     plan = _module_plan(text, t, invoice_id, amount, customer)
     if plan:
         return plan
@@ -309,6 +320,29 @@ def fallback_plan(text, history=""):
     if any(w in t for w in ("supplier", "vendor", "procure", "source")):
         return {"title": "Find suppliers", "agent": "Procurement Agent",
                 "steps": [step("Search suppliers", "Compare vendors on price and lead time", "search_vendors", query=text[:60])]}
+    
+    # Inventory fallback patterns
+    if any(w in t for w in ("low stock", "reorder", "restock", "stock check", "check stock")):
+        steps = [step("List low stock items", "Find products below reorder point", "list_low_stock")]
+        if "reorder" in t or "restock" in t:
+            steps.append(step("Get reorder suggestions", "AI recommendations per supplier", "suggest_reorders"))
+        return {"title": "Check stock & reorder", "agent": "Procurement Agent", "steps": steps}
+    if sku and ("stock" in t or "inventory" in t or "available" in t or "on hand" in t):
+        return {"title": f"Check stock · {sku}", "agent": "Procurement Agent",
+                "steps": [step("Check stock", f"Look up {sku} inventory levels", "check_stock", sku=sku)]}
+    if "purchase order" in t or "create po" in t or "new po" in t:
+        return {"title": "Create purchase order", "agent": "Procurement Agent",
+                "steps": [step("Create purchase order", "Order stock from supplier", "create_purchase_order")]}
+    if "receive" in t and ("po" in t or "purchase order" in t):
+        return {"title": "Receive purchase order", "agent": "Procurement Agent",
+                "steps": [step("Receive PO items", "Update stock from delivery", "receive_purchase_order")]}
+    if "reserve" in t or "allocate" in t:
+        return {"title": "Reserve inventory", "agent": "Sales Agent",
+                "steps": [step("Reserve stock", "Allocate inventory for order", "reserve_inventory")]}
+    if "adjust" in t and ("stock" in t or "inventory" in t):
+        return {"title": "Adjust stock", "agent": "Procurement Agent",
+                "steps": [step("Adjust stock", "Record stock count or write-off", "adjust_stock")]}
+    
     return {"title": text[:60], "agent": "Nexus Agent",
             "steps": [step("Reply", "No business action needed", "respond",
-                           message="I couldn't map this to an agent action yet. Try describing a lead follow-up, refund, invoice, meeting or supplier search.")]}
+                           message="I couldn't map this to an agent action yet. Try describing a lead follow-up, refund, invoice, meeting, supplier search, stock check, or purchase order.")]}
