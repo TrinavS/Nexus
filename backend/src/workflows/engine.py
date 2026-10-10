@@ -11,8 +11,9 @@ from ..ids import next_task_id
 from ..timefmt import now_iso
 
 NODE_TYPES = ("trigger", "retrieval", "agent", "condition", "approval", "action")
-CONDITION_FIELDS = ("discount_pct", "annual_price")
+CONDITION_FIELDS = ("discount_pct", "annual_price", "intent")
 CONDITION_OPS = (">", ">=", "<", "<=", "==")
+INTENTS = ("pricing", "renewal", "support", "other")
 MAX_NODES = 12
 
 
@@ -55,7 +56,10 @@ def validate_nodes(nodes):
             skip = cfg.get("skip", 1)
             if cfg.get("field") not in CONDITION_FIELDS or cfg.get("op") not in CONDITION_OPS:
                 raise WorkflowError("The condition needs a known field and comparison.")
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            if cfg["field"] == "intent":
+                if cfg["op"] != "==" or value not in INTENTS:
+                    raise WorkflowError(f"An intent condition must be “is” one of: {', '.join(INTENTS)}.")
+            elif isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
                 raise WorkflowError("The condition value must be a number.")
             if isinstance(skip, bool) or not isinstance(skip, int) or not 1 <= skip <= len(nodes) - i - 1:
                 raise WorkflowError("The condition must skip at least one of the steps after it.")
@@ -70,6 +74,18 @@ def validate_nodes(nodes):
         })
     if cleaned[0]["type"] != "trigger" or sum(n["type"] == "trigger" for n in cleaned) != 1:
         raise WorkflowError("A workflow must start with exactly one trigger.")
+
+    # Ordering rules: later steps read what earlier ones produced.
+    seen_types = []
+    for n in cleaned:
+        if n["type"] == "action" and "agent" not in seen_types:
+            raise WorkflowError(f"“{n['name']}” sends a reply, so an AI step must come before it to write one.")
+        if n["type"] == "condition":
+            if "agent" not in seen_types:
+                raise WorkflowError(f"“{n['name']}” reads what the AI step found, so it must come after one.")
+            if n["config"]["field"] == "annual_price" and "retrieval" not in seen_types:
+                raise WorkflowError(f"“{n['name']}” uses the customer's price, so a CRM lookup must come before it.")
+        seen_types.append(n["type"])
     return cleaned
 
 

@@ -31,5 +31,12 @@ export const iconPaths = {
       refresh:'<path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.5 9a7 7 0 0 1 12-2L20 12M4 12l2.5 5a7 7 0 0 0 12-2"/>',
       filter:'<path d="M4 6h16M7 12h10m-7 6h4"/>',
       more:'<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
-      google:'<path d="M20.5 12.2c0-.7-.1-1.4-.2-2H12v3.8h4.8a4.1 4.1 0 0 1-1.8 2.7v2.2h3c1.7-1.6 2.5-3.9 2.5-6.7Z" fill="currentColor" stroke="none"/><path d="M12 21c2.4 0 4.4-.8 5.9-2.1l-3-2.2c-.8.5-1.7.8-2.9.8-2.3 0-4.2-1.6-4.9-3.7h-3v2.3A9 9 0 0 0 12 21Z" fill="#34a853" stroke="none"/><path d="M7.1 13.8a5.4 5.4 0 0 1 0-3.6V7.9h-3a9 9 0 0 0 0 8.2l3-2.3Z" fill="#fbbc05" stroke="none"/><path d="M12 6.5c1.3 0 2.4.4 3.2 1.3l2.5-2.5A8.5 8.5 0 0 0 12 3a9 9 0 0 0-7.9 4.9l3 2.3c.7-2.1 2.6-3.7 4.9-3.7Z" fill="#ea4335" stroke="none"/>'
+      google:'<path d="M20.5 12.2c0-.7-.1-1.4-.2-2H12v3.8h4.8a4.1 4.1 0 0 1-1.8 2.7v2.2h3c1.7-1.6 2.5-3.9 2.5-6.7Z" fill="currentColor" stroke="none"/><path d="M12 21c2.4 0 4.4-.8 5.9-2.1l-3-2.2c-.8.5-1.7.8-2.9.8-2.3 0-4.2-1.6-4.9-3.7h-3v2.3A9 9 0 0 0 12 21Z" fill="#34a853" stroke="none"/><path d="M7.1 13.8a5.4 5.4 0 0 1 0-3.6V7.9h-3a9 9 0 0 0 0 8.2l3-2.3Z" fill="#fbbc05" stroke="none"/><path d="M12 6.5c1.3 0 2.4.4 3.2 1.3l2.5-2.5A8.5 8.5 0 0 0 12 3a9 9 0 0 0-7.9 4.9l3 2.3c.7-2.1 2.6-3.7 4.9-3.7Z" fill="#ea4335" stroke="none"/>',
+      trash:'<path d="M4 7h16M9 7V4.5h6V7M6.5 7l.8 12.5h9.4L17.5 7M10 11v5M14 11v5"/>',
+      copy:'<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6.5A2.5 2.5 0 0 1 7.5 4H15"/>',
+      up:'<path d="m6 15 6-6 6 6"/>',
+      link:'<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+      key:'<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M16 7l3 3"/>',
+      play:'<path d="m7 4.5 12 7.5-12 7.5z"/>',
+      undo:'<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'
 }

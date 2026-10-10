@@ -15,9 +15,17 @@ class Workflows(unittest.TestCase):
         self.app = create_app({"DATABASE_PATH": os.path.join(self.dir.name, "t.db"), "OLLAMA_HOST": "http://127.0.0.1:9",
                                "OLLAMA_TIMEOUT": 1, "STEP_DELAY": 0, "SEED_DEMO_DATA": True, "OLLAMA_WARMUP": False})
         self.c = self.app.test_client()
+        self.baseline = self.running()          # the demo seed has a task that is "In Progress" forever
 
     def tearDown(self):
+        # Let any run a test started finish before its temporary database is deleted.
+        end = time.time() + 10
+        while time.time() < end and self.running() - self.baseline:
+            time.sleep(0.05)
         self.dir.cleanup()
+
+    def running(self):
+        return {x["id"] for x in self.c.get("/api/tasks/?status=In Progress").get_json()["tasks"]}
 
     def wf(self):
         return self.c.get("/api/workflows/WF-1").get_json()
@@ -168,3 +176,145 @@ class Workflows(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WorkflowManagement(Workflows):
+    """Multiple workflows, templates, status, webhook trigger. Inherits the helpers (and re-runs the base tests harmlessly)."""
+
+    def post(self, url, **body):
+        return self.c.post(url, json=body)
+
+    def test_templates_and_creation(self):
+        tpls = {t["id"]: t for t in self.c.get("/api/workflows/templates").get_json()["templates"]}
+        self.assertEqual(set(tpls), {"lead", "quick", "strict", "blank"})
+        self.assertEqual(tpls["lead"]["steps"], 6)
+        for tid in tpls:
+            r = self.post("/api/workflows/", template=tid, name=f"My {tid}")
+            self.assertEqual(r.status_code, 201)
+            w = r.get_json()
+            self.assertEqual((w["status"], len(w["nodes"]), w["name"]), ("Draft", tpls[tid]["steps"], f"My {tid}"))
+        self.assertEqual([w["id"] for w in self.c.get("/api/workflows/").get_json()["workflows"]],
+                         ["WF-1", "WF-2", "WF-3", "WF-4", "WF-5"])
+        self.assertEqual(self.post("/api/workflows/", template="nope").status_code, 400)
+        self.assertEqual(self.post("/api/workflows/", template="blank", name="x" * 81).status_code, 400)
+
+    def test_every_template_actually_runs(self):
+        for tid in ("quick", "strict", "blank"):
+            wid = self.post("/api/workflows/", template=tid).get_json()["id"]
+            r = self.post(f"/api/workflows/{wid}/runs", company="Juniper Labs", message="What does the Growth plan include?")
+            self.assertEqual(r.status_code, 201, tid)
+            t = self.wait(r.get_json()["taskId"], ("Completed", "Awaiting approval", "Failed"))
+            self.assertEqual(t["status"], "Awaiting approval" if tid == "strict" else "Completed", tid)
+
+    def test_quick_template_is_still_stopped_by_the_discount_policy(self):
+        wid = self.post("/api/workflows/", template="quick").get_json()["id"]
+        t = self.wait(self.post(f"/api/workflows/{wid}/runs", company="Juniper Labs", message="Give us 30% off").get_json()["taskId"],
+                      ("Completed", "Awaiting approval"))
+        self.assertEqual(t["status"], "Awaiting approval")                 # there is no review node, the backstop caught it
+        self.assertEqual(self.states(t)["Human approval"], "live")
+
+    def test_duplicate_is_an_independent_draft(self):
+        self.c.put("/api/workflows/WF-1", json={"status": "Active"})
+        r = self.post("/api/workflows/WF-1/duplicate")
+        copy = r.get_json()
+        self.assertEqual((r.status_code, copy["id"], copy["name"], copy["status"]), (201, "WF-2", "Inbound lead qualification (copy)", "Draft"))
+        self.assertEqual(copy["nodes"], self.wf()["nodes"])
+        self.assertNotEqual(copy["webhookToken"], self.wf()["webhookToken"])
+        self.c.put("/api/workflows/WF-2", json={"name": "Changed"})
+        self.assertEqual(self.wf()["name"], "Inbound lead qualification")
+
+    def test_status_and_description(self):
+        r = self.c.put("/api/workflows/WF-1", json={"status": "Active", "description": "Handles inbound email"})
+        self.assertEqual((r.status_code, r.get_json()["status"], r.get_json()["description"]), (200, "Active", "Handles inbound email"))
+        self.assertEqual(len(self.wf()["nodes"]), 6)                       # nodes untouched by a status-only save
+        self.assertEqual(self.c.put("/api/workflows/WF-1", json={"status": "Live"}).status_code, 400)
+        self.assertEqual(self.c.put("/api/workflows/WF-1", json={"description": "x" * 301}).status_code, 400)
+
+    def test_delete_rules(self):
+        wid = self.post("/api/workflows/", template="strict").get_json()["id"]
+        t = self.wait(self.post(f"/api/workflows/{wid}/runs", company="Juniper Labs", message="hello").get_json()["taskId"], ("Awaiting approval",))
+        r = self.c.delete(f"/api/workflows/{wid}")
+        self.assertEqual(r.status_code, 409)                               # a run is waiting on a person
+        self.assertIn("waiting for approval", r.get_json()["error"])
+        apr = [a for a in self.c.get("/api/approvals/?status=pending").get_json()["approvals"] if a["taskId"] == t["id"]][0]
+        self.c.post(f"/api/approvals/{apr['id']}/reject")
+        self.wait(t["id"], ("Rejected",))
+        self.assertEqual(self.c.delete(f"/api/workflows/{wid}").status_code, 200)
+        self.assertEqual(self.c.get(f"/api/workflows/{wid}").status_code, 404)
+        self.assertEqual(self.c.delete(f"/api/workflows/{wid}").status_code, 404)
+        self.assertEqual(self.c.get(f"/api/tasks/{t['id']}").status_code, 200)   # its run history survives
+
+    def test_list_reports_run_stats(self):
+        self.run_wf("10% off?")
+        waiting = self.run_wf("30% off?", until=("Awaiting approval",))
+        w = self.c.get("/api/workflows/").get_json()["workflows"][0]
+        self.assertEqual((w["runs"], w["awaiting"], w["steps"]), (2, 1, 6))
+        self.assertTrue(w["lastRun"].startswith("Today"))
+        self.assertNotIn("webhookToken", w)                                # never leaked through the list
+        self.assertEqual(waiting["status"], "Awaiting approval")
+
+    # --- webhook ---------------------------------------------------------------------------
+    def test_webhook_needs_token_and_active_status(self):
+        body = {"company": "Juniper Labs", "message": "10% off please"}
+        token = self.wf()["webhookToken"]
+        self.assertEqual(self.c.post("/api/workflows/WF-1/trigger", json=body).status_code, 401)
+        self.assertEqual(self.c.post("/api/workflows/WF-1/trigger", json=body, headers={"X-Webhook-Token": "wrong"}).status_code, 401)
+        r = self.c.post("/api/workflows/WF-1/trigger", json=body, headers={"X-Webhook-Token": token})
+        self.assertEqual(r.status_code, 409)                               # still a Draft
+        self.assertIn("Activate", r.get_json()["error"])
+
+        self.c.put("/api/workflows/WF-1", json={"status": "Active"})
+        r = self.c.post("/api/workflows/WF-1/trigger", json=body, headers={"X-Webhook-Token": token})
+        self.assertEqual(r.status_code, 202)
+        t = self.wait(r.get_json()["taskId"], ("Completed", "Failed"))
+        self.assertEqual((t["status"], t["by"]), ("Completed", "Webhook"))
+        self.assertEqual(self.c.post("/api/workflows/WF-1/trigger", json={"company": "x"}, headers={"X-Webhook-Token": token}).status_code, 400)
+
+    def test_rotating_the_token_revokes_the_old_one(self):
+        self.c.put("/api/workflows/WF-1", json={"status": "Active"})
+        old = self.wf()["webhookToken"]
+        new = self.post("/api/workflows/WF-1/rotate-token").get_json()["webhookToken"]
+        self.assertNotEqual(old, new)
+        body = {"company": "Juniper Labs", "message": "hi"}
+        self.assertEqual(self.c.post("/api/workflows/WF-1/trigger", json=body, headers={"X-Webhook-Token": old}).status_code, 401)
+        self.assertEqual(self.c.post("/api/workflows/WF-1/trigger", json=body, headers={"X-Webhook-Token": new}).status_code, 202)
+
+    # --- validation & new condition ----------------------------------------------------------
+    def test_ordering_rules(self):
+        base = self.wf()["nodes"]
+
+        def put(nodes):
+            return self.c.put("/api/workflows/WF-1", json={"nodes": nodes})
+
+        no_agent = [n for n in base if n["type"] != "agent"]
+        r = put(no_agent)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("AI step", r.get_json()["error"])
+        trigger, retrieval, agent, cond, approval, action = base
+        self.assertEqual(put([trigger, cond, agent, approval, action]).status_code, 400)             # condition before the AI step
+        price = copy.deepcopy(cond)
+        price["config"]["field"] = "annual_price"
+        self.assertEqual(put([trigger, agent, price, approval, action]).status_code, 400)            # price needs a CRM lookup first
+        self.assertEqual(put([trigger, retrieval, agent, price, approval, action]).status_code, 200)
+
+    def test_intent_condition(self):
+        base = self.wf()["nodes"]
+        cond = copy.deepcopy(base[3])
+        cond["config"] = {"field": "intent", "op": "==", "value": "pricing", "skip": 1}
+        nodes = base[:3] + [cond] + base[4:]
+        self.assertEqual(self.c.put("/api/workflows/WF-1", json={"nodes": nodes}).status_code, 200)
+        bad = copy.deepcopy(nodes)
+        bad[3]["config"]["value"] = "gossip"
+        self.assertEqual(self.c.put("/api/workflows/WF-1", json={"nodes": bad}).status_code, 400)
+        bad[3]["config"].update(value="pricing", op=">")
+        self.assertEqual(self.c.put("/api/workflows/WF-1", json={"nodes": bad}).status_code, 400)
+
+        support = {"intent": "support", "subject": "Help", "body": "We'll look into it."}
+        with patch("backend.src.ai.llm.chat_json", return_value=support):
+            t = self.run_wf("My login is broken")
+        self.assertEqual(t["status"], "Completed")                         # not a pricing inquiry: review skipped
+        self.assertEqual(self.states(t)["Manager approval"], "skipped")
+        pricing = {"intent": "pricing", "subject": "Prices", "body": "See our plans."}
+        with patch("backend.src.ai.llm.chat_json", return_value=pricing):
+            t = self.run_wf("What are your prices?", until=("Awaiting approval", "Completed"))
+        self.assertEqual(t["status"], "Awaiting approval")                 # pricing inquiries go to a manager

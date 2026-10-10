@@ -115,7 +115,8 @@ CREATE TABLE IF NOT EXISTS workflows (
     agent       TEXT NOT NULL DEFAULT 'Sales Agent',   -- which agent card a run is attributed to
     nodes_json  TEXT NOT NULL,
     updated_by  TEXT NOT NULL,
-    updated_at  TEXT NOT NULL
+    updated_at  TEXT NOT NULL,
+    webhook_token TEXT NOT NULL DEFAULT ''     -- secret an external system sends to trigger an Active workflow
 );
 
 """
@@ -128,6 +129,7 @@ MIGRATIONS = [
     ("knowledge_sources", "content", "TEXT NOT NULL DEFAULT ''"),
     ("tasks", "workflow_id", "TEXT"),
     ("integrations", "used_by", "TEXT NOT NULL DEFAULT ''"),
+    ("workflows", "webhook_token", "TEXT NOT NULL DEFAULT ''"),
 ]
 
 
@@ -160,7 +162,7 @@ def close_db(_exc=None):
 
 def init_db(app):
     """Create tables and seed demo data on first run."""
-    from .seed import backfill_knowledge, backfill_workflows, seed_if_empty
+    from .seed import backfill_knowledge, backfill_webhook_tokens, backfill_workflows, seed_if_empty
 
     path = Path(app.config["DATABASE_PATH"])
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -173,4 +175,5 @@ def init_db(app):
         seed_if_empty(db, app.config["SEED_DEMO_DATA"])
         backfill_knowledge(db)
         backfill_workflows(db)
+        backfill_webhook_tokens(db)
         db.commit()

@@ -6,7 +6,10 @@ Demo activity (tasks, approvals, audit events) is only created when SEED_DEMO_DA
 import json
 from datetime import datetime, timedelta
 
+import secrets
+
 from .ai.tools import INVOICES
+from .workflows.templates import LEAD_QUALIFICATION
 
 
 def _at(days_ago, hh, mm, ss=0):
@@ -207,24 +210,17 @@ def backfill_knowledge(db):
         db.execute("UPDATE knowledge_sources SET content = ? WHERE name = ? AND content = ''", (content, name))
 
 
-WORKFLOW_NODES = [
-    {"id": "n1", "type": "trigger", "name": "New customer inquiry", "detail": "When a new email arrives", "config": {}},
-    {"id": "n2", "type": "retrieval", "name": "Retrieve CRM details", "detail": "Find matching customer records", "config": {"source": "crm"}},
-    {"id": "n3", "type": "agent", "name": "AI qualification", "detail": "Classify intent and draft response",
-     "config": {"instructions": "Review the customer message and CRM context. Classify the lead and draft a helpful response. Do not send without approval."}},
-    {"id": "n4", "type": "condition", "name": "Discount exceeds 15%?", "detail": "Route higher discounts to a manager",
-     "config": {"field": "discount_pct", "op": ">", "value": 15, "skip": 1}},
-    {"id": "n5", "type": "approval", "name": "Manager approval", "detail": "Required for discounts over 15%",
-     "config": {"required": True, "note": "Discount exceeds the configured 15% limit"}},
-    {"id": "n6", "type": "action", "name": "Send response", "detail": "Send approved reply via email", "config": {}},
-]
-
-
 def backfill_workflows(db):
     if db.execute("SELECT COUNT(*) FROM workflows").fetchone()[0]:
         return
     db.execute(
-        "INSERT INTO workflows (id, name, description, status, agent, nodes_json, updated_by, updated_at) VALUES (?,?,?,?,?,?,?,?)",
+        "INSERT INTO workflows (id, name, description, status, agent, nodes_json, updated_by, updated_at, webhook_token) VALUES (?,?,?,?,?,?,?,?,?)",
         ("WF-1", "Inbound lead qualification", "Qualify inbound inquiries and route large discounts to a manager.", "Draft",
-         "Sales Agent", json.dumps(WORKFLOW_NODES), "Starter template", _ago(0)),
+         "Sales Agent", json.dumps(LEAD_QUALIFICATION), "Starter template", _ago(0), secrets.token_urlsafe(24)),
     )
+
+
+def backfill_webhook_tokens(db):
+    """Workflows created before webhook triggers existed get a token."""
+    for r in db.execute("SELECT id FROM workflows WHERE webhook_token = ''").fetchall():
+        db.execute("UPDATE workflows SET webhook_token = ? WHERE id = ?", (secrets.token_urlsafe(24), r["id"]))

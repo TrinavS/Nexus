@@ -110,12 +110,13 @@ def qualify_and_draft(args, ctx, db):
 def evaluate_condition(args, ctx, db):
     field, op, value, skip = args["field"], args["op"], args["value"], int(args.get("skip", 1))
     actual = ctx.get("facts", {}).get(field)
+    shown = lambda v: f"{v:g}" if isinstance(v, (int, float)) else str(v)  # noqa: E731
     if actual is None:  # unknown -> fail safe: send it down the reviewed path
         met = True
         text = f"{field} is unknown → treated as met (fail-safe)"
     else:
         met = _OPS[op](actual, value)
-        text = f"{field} {actual:g} {op} {value:g} → {'condition met' if met else 'condition not met'}"
+        text = f"{field} {shown(actual)} {op} {shown(value)} → {'condition met' if met else 'condition not met'}"
     if not met:
         ctx["skip_next"] = skip
     return text
