@@ -23,7 +23,6 @@ import Login from './pages/Login'
 import Orders from './pages/Orders'
 import BusinessIntelligence from './pages/BusinessIntelligence'
 import Team from './pages/Team'
-import Inventory from './pages/Inventory'
 import LeadRecovery from './pages/LeadRecovery'
 
 export default function App() {
@@ -45,7 +44,6 @@ export default function App() {
         <Route path="/recovery" element={<LeadRecovery />} />
         <Route path="/analytics" element={<BusinessIntelligence />} />
         <Route path="/crm" element={<Crm />} />
-        <Route path="/inventory" element={<Inventory />} />
         <Route path="/marketing" element={<Marketing />} />
         <Route path="/marketing/:id" element={<CampaignDetail />} />
         <Route path="/webinars" element={<Webinars />} />

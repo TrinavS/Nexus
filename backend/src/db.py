@@ -394,8 +394,7 @@ CREATE TABLE IF NOT EXISTS team_tasks (
     source      TEXT NOT NULL DEFAULT 'Manual',
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL,
-    completed_at TEXT,
-    contact_id  INTEGER REFERENCES contacts(id) ON DELETE SET NULL     -- the CRM contact this task is about, if any
+    completed_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_team_tasks_status ON team_tasks(status, due_at);
 CREATE INDEX IF NOT EXISTS idx_team_tasks_assignee ON team_tasks(assignee_id, status);
@@ -623,6 +622,46 @@ CREATE TABLE IF NOT EXISTS order_notifications (     -- updates sent to customer
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS nba_recommendations (       -- next-best-action suggestions. Nothing here runs until a person approves it.
+    id          INTEGER PRIMARY KEY,
+    contact_id  INTEGER NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+    action      TEXT NOT NULL,                         -- create_task | prepare_followup_email | schedule_reminder
+    status      TEXT NOT NULL DEFAULT 'pending',       -- pending | approved | rejected | superseded
+    title       TEXT NOT NULL,
+    reasons_json  TEXT NOT NULL DEFAULT '[]',          -- why, in plain words
+    evidence_json TEXT NOT NULL DEFAULT '[]',          -- the business records the reasons rest on
+    task_title  TEXT NOT NULL DEFAULT '',              -- for task and reminder actions: what would be created (editable until approved)
+    task_description TEXT NOT NULL DEFAULT '',
+    task_priority TEXT NOT NULL DEFAULT 'medium',
+    task_due_at TEXT,
+    created_at  TEXT NOT NULL,
+    decided_by  TEXT,
+    decided_at  TEXT,
+    decision_note TEXT NOT NULL DEFAULT '',
+    result_json TEXT NOT NULL DEFAULT '{}'             -- what approving it did: the task id, or the saved draft id
+);
+CREATE INDEX IF NOT EXISTS idx_nba_contact ON nba_recommendations(contact_id, id);
+CREATE INDEX IF NOT EXISTS idx_nba_status ON nba_recommendations(status, contact_id);
+
+CREATE TABLE IF NOT EXISTS nba_drafts (                -- every version of every draft (edits and regenerations add rows; nothing is overwritten)
+    id          INTEGER PRIMARY KEY,
+    recommendation_id INTEGER NOT NULL REFERENCES nba_recommendations(id) ON DELETE CASCADE,
+    contact_id  INTEGER NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+    version     INTEGER NOT NULL,
+    subject     TEXT NOT NULL,
+    body        TEXT NOT NULL,
+    author      TEXT NOT NULL,                         -- the model name, 'built-in template', or the person who edited it
+    kind        TEXT NOT NULL,                         -- model | template | user
+    instruction TEXT NOT NULL DEFAULT '',              -- what the person asked for when regenerating
+    warnings_json TEXT NOT NULL DEFAULT '[]',          -- things the draft says that no record supports
+    saved       INTEGER NOT NULL DEFAULT 0,            -- 1 once approved and filed on the contact
+    delivery    TEXT NOT NULL DEFAULT 'not_sent',      -- not_sent: nothing in Nexus sends these emails
+    created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_nba_drafts ON nba_drafts(recommendation_id, version);
+CREATE INDEX IF NOT EXISTS idx_nba_drafts_contact ON nba_drafts(contact_id, saved);
+CREATE INDEX IF NOT EXISTS idx_team_tasks_contact ON team_tasks(contact_id, status);
+
 """
 
 
@@ -658,28 +697,54 @@ MIGRATIONS = [
     ("task_steps", "retry_safe", "INTEGER NOT NULL DEFAULT 0"),
     ("task_steps", "started_at", "TEXT"),
     ("task_steps", "finished_at", "TEXT"),
-    ("team_tasks", "contact_id", "INTEGER"),
     ("campaigns", "origin_task_id", "TEXT"),
     ("webinars", "origin_task_id", "TEXT"),
     ("team_tasks", "contact_id", "INTEGER REFERENCES contacts(id) ON DELETE SET NULL"),
 ]
 
 
-def _move_legacy_catalogue(db):
-    """The storefront catalogue used to be called `products`; that name now belongs to Inventory. Move an old database's rows across."""
-    cols = [r["name"] for r in db.execute("PRAGMA table_info(products)")]
-    if not cols or "sale_price" in cols:
+def _columns(db, table):
+    return [r["name"] for r in db.execute(f"PRAGMA table_info({table})")]
+
+
+def _repair_catalogue(db):
+    """One product catalogue, named `products` (orders, forecasts and Inventory all share it).
+
+    Older databases may hold it as `store_products`, with a different, retired inventory design sitting in `products`
+    (it has `sale_price`). Move that one aside, never deleting rows, and put the catalogue back under its proper name.
+    """
+    has_store = bool(_columns(db, "store_products"))
+    cols = _columns(db, "products")
+    retired = bool(cols) and "sale_price" in cols
+    if not (retired or (cols and has_store)):
         return
-    if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'store_products'").fetchone():
-        raise RuntimeError("Both a legacy `products` catalogue and `store_products` exist; resolve this by hand before starting.")
-    db.execute("DROP INDEX IF EXISTS idx_products_sku")        # these names are reused by the Inventory table
-    db.execute("DROP INDEX IF EXISTS idx_products_category")
-    db.execute("ALTER TABLE products RENAME TO store_products")
-    db.commit()
+    db.execute("PRAGMA legacy_alter_table = ON")      # renaming must not rewrite other tables' foreign keys to follow the moved table
+    try:
+        if retired:
+            # Tables created against the retired design point at it. Empty ones are rebuilt by the schema against the real
+            # catalogue; ones holding data move aside with it (as retired_*), so nothing is deleted.
+            for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND sql LIKE '%REFERENCES products(%' AND name != 'products'").fetchall():
+                if db.execute(f"SELECT 1 FROM {row['name']} LIMIT 1").fetchone():
+                    db.execute(f"ALTER TABLE {row['name']} RENAME TO retired_{row['name']}")
+                else:
+                    db.execute(f"DROP TABLE {row['name']}")
+            for index in ("idx_products_sku", "idx_products_category", "idx_products_status"):
+                db.execute(f"DROP INDEX IF EXISTS {index}")
+            db.execute("ALTER TABLE products RENAME TO retired_inventory_products")
+        elif has_store:                                # both exist in the catalogue shape: keep every SKU
+            db.execute("INSERT OR IGNORE INTO products (sku, name, category, price, stock) SELECT sku, name, category, price, stock FROM store_products")
+            db.execute("ALTER TABLE store_products RENAME TO retired_store_products")
+            db.commit()
+            return
+        if has_store:
+            db.execute("ALTER TABLE store_products RENAME TO products")
+        db.commit()
+    finally:
+        db.execute("PRAGMA legacy_alter_table = OFF")
 
 
 def migrate(db):
-    _move_legacy_catalogue(db)
+    _repair_catalogue(db)
     audit_columns = [r["name"] for r in db.execute("PRAGMA table_info(audit_log)")]
     backfill_audit_hashes = bool(audit_columns) and "event_hash" not in audit_columns
     for table, column, definition in MIGRATIONS:
@@ -729,7 +794,8 @@ def init_db(app):
     """Create tables and seed demo data on first run."""
     from .billing import ensure_subscription
     from . import inventory as inventory_store
-    from .seed import backfill_crm, backfill_inbox, backfill_knowledge, backfill_webhook_tokens, backfill_workflows, seed_if_empty
+    from .seed import (backfill_crm, backfill_inbox, backfill_knowledge, backfill_order_data, backfill_stage_history,
+                       backfill_webhook_tokens, backfill_workflows, seed_if_empty)
 
     path = Path(app.config["DATABASE_PATH"])
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -754,11 +820,11 @@ def init_db(app):
         )
         backfill_knowledge(db)
         backfill_crm(db)
+        backfill_order_data(db, app.config["SEED_DEMO_DATA"])
         inventory_store.ensure(db, commit=False)
         ensure_subscription(db)
         backfill_workflows(db)
         backfill_webhook_tokens(db)
         backfill_inbox(db)
-        backfill_inventory(db)
         backfill_stage_history(db)
         db.commit()
