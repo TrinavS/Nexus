@@ -171,6 +171,10 @@ def retry(task_id):
     except LookupError as e:
         abort(404, str(e))
     except ValueError as e:
+        task = get_db().execute("SELECT name, agent_id FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        agent = get_db().execute("SELECT name FROM agents WHERE id = ?", (task["agent_id"],)).fetchone() if task and task["agent_id"] else None
+        audit.log(get_db(), current_app.config["CURRENT_USER"], agent["name"] if agent else "Nexus Agent",
+                  "Task retry denied", task["name"] if task else task_id, "Denied", str(e), "shield", task_id, "action")
         abort(409, str(e))
     return result, 202
 
@@ -183,12 +187,16 @@ def rollback(task_id):
         abort(404, "Task not found")
     options = _rollback_options(db, task)
     if not options:
+        audit.log(db, current_app.config["CURRENT_USER"], "Nexus", "Task rollback denied", task["name"], "Denied",
+                  "No unchanged, unpublished drafts from this task were eligible for rollback.", "shield", task_id, "action")
         abort(409, "There are no unchanged, unpublished drafts from this task that can be safely rolled back.")
     user, removed = current_app.config["CURRENT_USER"], []
     for item in options:
         fresh_task = db.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
         if not any(current["type"] == item["type"] and current["id"] == item["id"]
                    for current in _rollback_options(db, fresh_task)):
+            audit.log(db, user, "Nexus", "Task rollback denied", task["name"], "Denied",
+                      f"{item['type']} draft changed while rollback was starting.", "shield", task_id, "action")
             abort(409, "A draft changed while rollback was starting. Refresh the task and review the available actions.")
         if item["type"] == "campaign":
             marketing.delete(db, marketing.get(db, item["id"]), user)
