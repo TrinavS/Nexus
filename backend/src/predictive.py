@@ -359,6 +359,7 @@ def sales_forecast(db, days=90):
         buckets.append({
             "label": f"Next {k} days", "days": k,
             "expected": round(expected), "low": round(expected * 0.75), "high": round(expected * 1.25),
+            "baseline": round(base), "fromPipeline": round(bucket_weighted[k]),   # what the expected figure is made of
         })
 
     customers = db.execute("SELECT COUNT(*) AS n FROM contacts WHERE stage = 'Customer'").fetchone()["n"]

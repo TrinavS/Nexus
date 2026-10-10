@@ -3,7 +3,7 @@ import io
 
 from flask import Blueprint, Response, abort, request
 
-from .. import analytics
+from .. import analytics, trajectory
 from ..db import get_db
 
 from ..ai import llm
@@ -135,3 +135,12 @@ def export():
     for row in analytics.csv_rows(r):
         w.writerow([("'" + c) if isinstance(c, str) and c and c[0] in "=+-@" else c for c in row])
     return Response(out.getvalue(), mimetype="text/csv", headers={"Content-Disposition": f'attachment; filename="nexus-analytics-{r["days"]}d.csv"'})
+
+
+@analytics_bp.get("/trajectory")
+def revenue_pipeline_trajectory():
+    """Month-by-month revenue and open-pipeline value, plus the existing forecast for the next 90 days."""
+    raw = request.args.get("months", "6")
+    if raw not in map(str, trajectory.MONTH_CHOICES):
+        abort(400, f"months must be one of: {', '.join(map(str, trajectory.MONTH_CHOICES))}.")
+    return trajectory.trajectory(get_db(), int(raw))

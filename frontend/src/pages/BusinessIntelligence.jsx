@@ -4,6 +4,7 @@ import Icon from '../icons/Icon'
 import Metric from '../components/ui/Metric'
 import PageHeading from '../components/ui/PageHeading'
 import PerformanceOverview from '../components/analytics/PerformanceOverview'
+import TrajectoryChart from '../components/analytics/TrajectoryChart'
 import { useToast } from '../context/toast'
 import { useApi } from '../hooks/useApi'
 
@@ -155,6 +156,7 @@ export default function BusinessIntelligence() {
   return (
     <div className="bi-page">
       <PageHeading eyebrow="INSIGHTS" title="Business intelligence" desc="A consolidated view of company performance across your workspace." />
+      <TrajectoryChart />
       <PerformanceOverview />
       <div className="demo-banner bi-source-banner">
         <Icon name="chart" />

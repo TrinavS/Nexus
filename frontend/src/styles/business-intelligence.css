@@ -87,3 +87,29 @@
 .bi-demand-kpis b{display:block;color:#2f3746;font-size:16px;font-weight:750}
 .bi-demand-kpis span{display:block;margin-top:3px;color:#858d9b;font-size:8px}
 @media(max-width:620px){.bi-predictive{padding:13px}.bi-predictive-kpis,.bi-forecast-buckets,.bi-demand-kpis{grid-template-columns:1fr}.bi-predictive-head{flex-direction:column;align-items:flex-start}.bi-predictive-head .btn{align-self:flex-end}}
+
+/* Revenue & lead pipeline trajectory */
+.tj{padding:16px;margin-bottom:14px}
+.tj .section-heading{align-items:flex-start;flex-wrap:wrap}
+.tj .section-heading h2{font-size:13px}
+.tj-ctl{display:flex;gap:10px;align-items:center}
+.tj-summary{margin:0 0 10px;padding-left:16px;font-size:11px;line-height:1.7;color:#434b5b}
+.tj-legend{display:flex;gap:16px;flex-wrap:wrap;margin:4px 0 6px;font-size:10px;color:#52514e}
+.tj-key{display:inline-flex;align-items:center;gap:6px}
+.tj-key i{display:inline-block;width:14px}
+.tj-panel-title{font-size:10px;font-weight:700;color:#626b7a;margin:10px 0 2px;letter-spacing:.02em}
+.tj-chart{width:100%;min-width:0}
+.tj-chart .recharts-surface:focus{outline:none}
+.tj-empty{border:1px dashed #d9dce4;border-radius:10px;padding:28px;text-align:center;color:#8c93a1;font-size:11px;line-height:1.6}
+.tj-tip{background:#fff;border:1px solid #e3e5ec;border-radius:10px;box-shadow:0 6px 18px #1d233620;padding:9px 11px;font-size:10.5px;color:#434b5b;min-width:170px}
+.tj-tip b{color:#1c2230;font-size:11px}
+.tj-tip p{margin:5px 0 0;display:flex;align-items:center;gap:6px}
+.tj-tip p em{margin-left:auto;font-style:normal;font-weight:700;color:#1c2230;padding-left:12px}
+.tj-tip p i{width:8px;height:8px;border-radius:2px;display:inline-block}
+.tj-tip .tj-total{border-top:1px solid #eceef3;padding-top:5px}
+.tj-tip .tj-note{max-width:210px;color:#8c93a1;line-height:1.5}
+.tj-est{display:inline-block;margin-left:6px;font-size:9px;font-weight:700;color:#6f7686;background:#f1f2f5;border-radius:20px;padding:2px 7px}
+.tj-assume{margin-top:10px;font-size:10px;color:#8c93a1}
+.tj-assume summary{cursor:pointer;font-weight:650;color:#626b7a}
+.tj-assume ul{margin:6px 0 0;padding-left:16px;line-height:1.7}
+.tj-table td,.tj-table th{white-space:nowrap}
