@@ -20,6 +20,12 @@ a.nav-item.active {
 .btn:disabled{opacity:.5;cursor:default}
 
 /* Execution traces and recovery actions */
+.audit-integrity{display:flex;align-items:center;gap:9px;margin:10px 0 13px;padding:10px 12px;border:1px solid #d9e8df;border-radius:10px;background:#f5fbf7;color:#23835e}
+.audit-integrity.issue{border-color:#f0cfcc;background:#fff6f5;color:#b42318}
+.audit-integrity>div{display:grid;gap:2px;min-width:0}
+.audit-integrity strong{font-size:9px}
+.audit-integrity small{font-size:8px;color:#737b89;overflow-wrap:anywhere}
+.audit-hash{margin-top:4px;color:#9299a5;font:7px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere}
 .task-list-progress{width:82px;display:grid;gap:4px}
 .task-list-progress>div{display:flex;justify-content:space-between;gap:5px;color:#667080;font-size:8px}
 .task-list-progress small{color:#9aa0ad;font-size:7px}
