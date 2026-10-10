@@ -1,8 +1,9 @@
 """Turn a request into a validated plan: Ollama first, rule-based fallback if it is unavailable."""
 import re
 
-from ..security.permissions import AGENT_TOOLS
-from .ollama import OllamaError, chat_json
+from ..security.permissions import AGENT_TOOLS, CHAT_TOOLS
+from . import llm
+from .ollama import OllamaBadOutput, OllamaError
 from .prompts import planner_system_prompt
 from .tools import TOOLS
 
@@ -40,18 +41,25 @@ class PlanError(Exception):
     pass
 
 
-def make_plan(text, host, model, timeout=120):
-    """Returns (plan, source). `source` says who produced it, for the audit log."""
-    try:
-        raw = chat_json(
-            host, model,
-            [{"role": "system", "content": planner_system_prompt()}, {"role": "user", "content": text}],
-            PLAN_SCHEMA, timeout=timeout,
-        )
-        return validate_plan(raw, text), f"{model}"
-    except (OllamaError, PlanError) as e:
-        plan = validate_plan(fallback_plan(text), text)
-        return plan, f"rule-based fallback ({e})"
+def make_plan(text):
+    """Returns (plan, source). `source` says who produced it, for the audit log.
+
+    A malformed model reply gets one retry with the problem spelled out; an unreachable model goes
+    straight to the rule-based fallback.
+    """
+    messages = [{"role": "system", "content": planner_system_prompt()}, {"role": "user", "content": text}]
+    problem = None
+    for attempt in range(2):
+        try:
+            raw = llm.chat_json(messages, PLAN_SCHEMA)
+            return validate_plan(raw, text), llm.model_name() + (" (after retry)" if attempt else "")
+        except (OllamaBadOutput, PlanError) as e:
+            problem = e
+            messages = messages + [{"role": "user", "content": f"That reply was not usable ({e}). Reply again with a valid plan only."}]
+        except OllamaError as e:  # unreachable
+            problem = e
+            break
+    return validate_plan(fallback_plan(text), text), f"rule-based fallback ({problem})"
 
 
 def _clean_args(args):
@@ -84,17 +92,20 @@ def validate_plan(raw, text):
     if not steps:
         raise PlanError("plan has no usable steps")
 
-    needed = {s["tool"] for s in steps} - {"respond"}
+    needed = {s["tool"] for s in steps} - CHAT_TOOLS
     agent = raw.get("agent")
     notes = []
-    if agent not in AGENT_TOOLS or not needed <= AGENT_TOOLS[agent]:
-        covering = [a for a, t in AGENT_TOOLS.items() if needed <= t]
+    if not needed:  # talking only: the general-purpose agent handles it
+        agent = "Nexus Agent"
+    elif agent not in AGENT_TOOLS or not needed <= AGENT_TOOLS[agent]:
+        covering = [a for a, t in AGENT_TOOLS.items() if a != "Nexus Agent" and needed <= t]
         if covering:
             if agent in AGENT_TOOLS:
                 notes.append(f"{agent} can't use all planned tools; reassigned to {covering[0]}")
             agent = covering[0]
         else:  # mixed bag: keep the agent that covers the most steps and drop the rest
-            agent = agent if agent in AGENT_TOOLS else max(AGENT_TOOLS, key=lambda a: len(needed & AGENT_TOOLS[a]))
+            agent = agent if agent in AGENT_TOOLS and agent != "Nexus Agent" else max(
+                (a for a in AGENT_TOOLS if a != "Nexus Agent"), key=lambda a: len(needed & AGENT_TOOLS[a]))
             dropped = [s["name"] for s in steps if s["tool"] not in AGENT_TOOLS[agent]]
             steps = [s for s in steps if s["tool"] in AGENT_TOOLS[agent]]
             notes.append(f"Dropped steps {agent} may not run: {', '.join(dropped)}")
@@ -125,6 +136,12 @@ def fallback_plan(text):
     def step(name, detail, tool, **args):
         return {"name": name, "detail": detail, "tool": tool, "args": args}
 
+    if re.match(r"(hi|hello|hey|good (morning|afternoon|evening)|thanks|thank you)\b", t):
+        return {"title": "Greeting", "agent": "Nexus Agent",
+                "steps": [step("Reply", "Say hello", "respond", message="Hello! I can follow up with leads, handle refunds and invoices, schedule meetings, find suppliers, or answer questions about company policy. What would you like to do?")]}
+    if not invoice_id and (t.rstrip().endswith("?") or re.match(r"(what|how|when|why|who|which|does|do|is|are|can|should)\b", t)):
+        return {"title": text[:60], "agent": "Nexus Agent",
+                "steps": [step("Look up the answer", "Search the Knowledge Base", "answer_question", query=text)]}
     if "refund" in t:
         steps = [step("Retrieve invoice details", f"Read {invoice_id or 'the invoice'} from billing", "get_invoice", invoice_id=invoice_id),
                  step("Issue refund", "Refund through Stripe test mode", "issue_refund", invoice_id=invoice_id, **({"amount": amount} if amount else {}))]
@@ -150,6 +167,6 @@ def fallback_plan(text):
     if any(w in t for w in ("supplier", "vendor", "procure", "source")):
         return {"title": "Find suppliers", "agent": "Procurement Agent",
                 "steps": [step("Search suppliers", "Compare vendors on price and lead time", "search_vendors", query=text[:60])]}
-    return {"title": text[:60], "agent": "Sales Agent",
+    return {"title": text[:60], "agent": "Nexus Agent",
             "steps": [step("Reply", "No business action needed", "respond",
                            message="I couldn't map this to an agent action yet. Try describing a lead follow-up, refund, invoice, meeting or supplier search.")]}

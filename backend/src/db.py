@@ -102,7 +102,8 @@ CREATE TABLE IF NOT EXISTS knowledge_sources (
     name        TEXT NOT NULL UNIQUE,
     status      TEXT NOT NULL,
     description TEXT NOT NULL,
-    icon        TEXT NOT NULL
+    icon        TEXT NOT NULL,
+    content     TEXT NOT NULL DEFAULT ''          -- the approved text agents may answer from
 );
 
 CREATE TABLE IF NOT EXISTS metrics (
@@ -116,6 +117,7 @@ CREATE TABLE IF NOT EXISTS metrics (
 MIGRATIONS = [
     ("audit_log", "task_id", "TEXT"),
     ("audit_log", "category", "TEXT NOT NULL DEFAULT 'system'"),
+    ("knowledge_sources", "content", "TEXT NOT NULL DEFAULT ''"),
 ]
 
 
@@ -148,7 +150,7 @@ def close_db(_exc=None):
 
 def init_db(app):
     """Create tables and seed demo data on first run."""
-    from .seed import seed_if_empty
+    from .seed import backfill_knowledge, seed_if_empty
 
     path = Path(app.config["DATABASE_PATH"])
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -159,4 +161,5 @@ def init_db(app):
         migrate(db)
         db.executescript(SCHEMA)
         seed_if_empty(db)
+        backfill_knowledge(db)
         db.commit()

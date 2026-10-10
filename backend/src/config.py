@@ -32,4 +32,5 @@ class Config:
     # Task execution
     STEP_DELAY = float(os.getenv("STEP_DELAY", "0.8"))  # seconds between steps so progress is visible in the UI
     OLLAMA_TIMEOUT = int(os.getenv("OLLAMA_TIMEOUT", "120"))
+    OLLAMA_WARMUP = os.getenv("OLLAMA_WARMUP", "1") == "1"  # preload the model at startup
     CURRENT_USER = os.getenv("CURRENT_USER", "Sarah Chen")  # until login exists

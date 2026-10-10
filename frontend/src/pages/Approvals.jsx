@@ -139,7 +139,7 @@ function ApprovalCard({ approval: a, expanded, onToggleReview, onDecision }) {
       {expanded && (
         <div className="approval-expanded" style={{ marginTop: 11, borderTop: '1px solid #eff0f4', paddingTop: 11 }}>
           <div className="info-label">SUPPORTING INFORMATION</div>
-          <div style={{ fontSize: 9, color: '#687181', lineHeight: 1.55, marginTop: 5 }}>{a.context}</div>
+          <div style={{ fontSize: 9, color: '#687181', lineHeight: 1.55, marginTop: 5, whiteSpace: 'pre-line' }}>{a.context}</div>
           <button className="link-btn" style={{ paddingLeft: 0, marginTop: 4 }}>
             View attached records <Icon name="arrow" size={10} />
           </button>

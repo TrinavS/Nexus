@@ -4,7 +4,11 @@ Each tool is fn(args, ctx, db) -> str. `ctx` is a JSON-serializable dict that ca
 between steps (leads found -> drafts written -> emails sent).
 """
 import random
+import re
 from dataclasses import dataclass
+
+from . import llm
+from .ollama import OllamaError
 
 TOOLS = {}
 
@@ -64,26 +68,60 @@ def search_leads(args, ctx, db):
     return f"{len(LEADS)} records matched · {len(LEADS) - len(eligible)} excluded by active-conversation rule"
 
 
+STAGE_LINES = {
+    "New lead": "Thanks for your interest in Nexus.",
+    "Qualified": "Great speaking with you about your goals.",
+    "Demo scheduled": "I'm looking forward to our upcoming demo.",
+    "Proposal sent": "I'm following up on the proposal we shared.",
+    "Negotiation": "I'm happy to work through any open questions.",
+}
+_PLACEHOLDERS = ("{first_name}", "{company}", "{stage_line}")
+
+
+def _knowledge_text(db, *names):
+    rows = db.execute(f"SELECT name, content FROM knowledge_sources WHERE name IN ({','.join('?' * len(names))})", names).fetchall()
+    return "\n\n".join(f"{r['name']}:\n{r['content']}" for r in rows if r["content"])
+
+
+def _write_template(db):
+    """One model call that writes the email once, with placeholders filled per lead afterwards (fast, and reviewable)."""
+    guide = _knowledge_text(db, "Brand voice guide", "Sales playbook")
+    schema = {"type": "object", "properties": {"subject": {"type": "string"}, "body": {"type": "string"}}, "required": ["subject", "body"]}
+    out = llm.chat_json(
+        [
+            {"role": "system", "content": "You write short sales follow-up emails. Follow this guidance exactly:\n\n" + guide},
+            {"role": "user", "content": "Write one follow-up email template. Use the literal placeholders {first_name}, {company} and "
+                                        "{stage_line} (each exactly once; {stage_line} is a sentence about where we are with them). "
+                                        "No signature other than the sign-off from the brand guide. Subject may use {company}."},
+        ],
+        schema,
+    )
+    subject, body = str(out.get("subject", "")).strip(), str(out.get("body", "")).strip()
+    if not subject or not all(p in body for p in _PLACEHOLDERS) or len(body) > 700:
+        raise OllamaError("template is missing placeholders or is too long")
+    return subject, body
+
+
 @tool("draft_emails", "mail", "Bulk follow-up drafts for the leads found by search_leads. Only for lead follow-up campaigns, never for a single account or offer")
 def draft_emails(args, ctx, db):
     if "leads" not in ctx:
         search_leads(args, ctx, db)
-    openers = {
-        "New lead": "Thanks for your interest in Nexus",
-        "Qualified": "Great speaking with you about your goals",
-        "Demo scheduled": "Looking forward to our upcoming demo",
-        "Proposal sent": "Following up on the proposal we shared",
-        "Negotiation": "Happy to work through any open questions",
-    }
-    ctx["drafts"] = [
-        {
-            "to": l["name"],
-            "subject": f"Next steps for {l['company']}",
-            "body": f"Hi {l['name'].split()[0]}, {openers.get(l['stage'], 'Following up')} — would you have time this week to talk about {l['company']}?",
-        }
-        for l in ctx["leads"]
-    ]
-    return f"Personalized drafts prepared for {len(ctx['drafts'])} leads · not sent"
+    try:
+        subject, body = _write_template(db)
+        source = f"written by {llm.model_name()}"
+    except OllamaError:
+        subject = "Next steps for {company}"
+        body = "Hi {first_name}, {stage_line} Would you have time this week to talk about {company}?"
+        source = "from the built-in template"
+
+    def fill(text, lead):
+        for key, value in (("{first_name}", lead["name"].split()[0]), ("{company}", lead["company"]),
+                           ("{stage_line}", STAGE_LINES.get(lead["stage"], "Following up."))):
+            text = text.replace(key, value)
+        return text
+
+    ctx["drafts"] = [{"to": l["name"], "subject": fill(subject, l), "body": fill(body, l)} for l in ctx["leads"]]
+    return f"Personalized drafts prepared for {len(ctx['drafts'])} leads ({source}) · not sent"
 
 
 @tool("send_emails", "send", "Send the drafts made by draft_emails to leads. Only after draft_emails. SENSITIVE: requires approval")
@@ -144,6 +182,35 @@ def summarize_approvals(args, ctx, db):
     return f"{len(rows)} waiting: " + ", ".join(f"{r['id']} ({r['risk']} risk, {r['amount']})" for r in rows)
 
 
-@tool("respond", "spark", "Reply with a short message when no business action is needed. args: message")
+def _best_document(db, question):
+    words = set(re.findall(r"[a-z]{4,}", question.lower()))
+    best, score = None, 0
+    for r in db.execute("SELECT name, content FROM knowledge_sources WHERE content != ''"):
+        s = len(words & set(re.findall(r"[a-z]{4,}", (r["name"] + " " + r["content"]).lower())))
+        if s > score:
+            best, score = r, s
+    return best
+
+
+@tool("answer_question", "book", "Answer a question about company policy, limits or how things are done, using the Knowledge Base. args: query (the question)")
+def answer_question(args, ctx, db):
+    question = args.get("query") or args.get("message") or ""
+    docs = _knowledge_text(db, *[r["name"] for r in db.execute("SELECT name FROM knowledge_sources")])
+    try:
+        return llm.chat_text(
+            [
+                {"role": "system", "content": "Answer the question using ONLY the knowledge below, in at most three sentences. "
+                                              "If the answer is not in it, say you don't have that information. Do not invent numbers.\n\n" + docs},
+                {"role": "user", "content": question},
+            ]
+        )
+    except OllamaError:
+        doc = _best_document(db, question)
+        if doc is None:
+            return "I couldn't find that in the Knowledge Base."
+        return f"From “{doc['name']}”: " + " ".join(re.split(r"(?<=\.)\s+", doc["content"])[:2])
+
+
+@tool("respond", "spark", "Reply to greetings and small talk, or politely decline anything outside Nexus's scope. args: message")
 def respond(args, ctx, db):
     return args.get("message") or "Done."

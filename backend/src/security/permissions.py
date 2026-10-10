@@ -10,11 +10,15 @@ REFUND_REVIEW_THRESHOLD = 1000   # refunds above this need a manager
 DISCOUNT_LIMIT_PCT = 15          # discounts above this need a manager
 INVOICE_REVIEW_THRESHOLD = 5000
 
+# Tools that only talk; any agent may use them. A plan made of nothing else goes to the general-purpose Nexus Agent.
+CHAT_TOOLS = {"respond", "answer_question"}
+
 AGENT_TOOLS = {
-    "Sales Agent": {"search_leads", "draft_emails", "send_emails", "send_discount_offer", "respond"},
-    "Finance Agent": {"get_invoice", "issue_refund", "create_invoice", "summarize_approvals", "respond"},
-    "Procurement Agent": {"search_vendors", "respond"},
-    "Scheduling Agent": {"create_event", "respond"},
+    "Sales Agent": {"search_leads", "draft_emails", "send_emails", "send_discount_offer"} | CHAT_TOOLS,
+    "Finance Agent": {"get_invoice", "issue_refund", "create_invoice", "summarize_approvals"} | CHAT_TOOLS,
+    "Procurement Agent": {"search_vendors"} | CHAT_TOOLS,
+    "Scheduling Agent": {"create_event"} | CHAT_TOOLS,
+    "Nexus Agent": set(CHAT_TOOLS),
 }
 
 
@@ -40,7 +44,8 @@ def check(tool, args, ctx):
             "External email needs manager review before sending",
             f"Send <strong>{n} personalized follow-up emails</strong> to leads.",
             f"{n} emails",
-            "Drafts were prepared from CRM records. Leads with an active conversation were excluded.",
+            "Drafts were prepared from CRM records; leads with an active conversation were excluded. "
+            + (f"Sample to {ctx['drafts'][0]['to']}: “{ctx['drafts'][0]['subject']}” — {ctx['drafts'][0]['body']}" if ctx.get("drafts") else ""),
         )
 
     if tool == "issue_refund":

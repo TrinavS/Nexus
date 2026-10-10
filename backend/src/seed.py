@@ -126,6 +126,25 @@ OUTPUTS = {
     "NXS-2045": "Duplicate payment of $2,480.00 found on INV-2084. A refund is prepared and waiting for manager approval.",
 }
 
+KNOWLEDGE_CONTENT = {
+    "Sales playbook": (
+        "Lead qualification: a lead is eligible for follow-up if it was added in the last 7 days and has no active conversation. "
+        "Follow-up emails must be personalized by company and pipeline stage, stay under 80 words, and end with one clear question. "
+        "Discounts up to 15% off list price can be offered by the Sales Agent. Anything above 15% needs manager approval. "
+        "All outbound email is reviewed by a manager before it is sent."
+    ),
+    "Refund & returns policy": (
+        "Refunds up to $1,000 can be issued automatically when the invoice shows a duplicate or failed charge. "
+        "Refunds above $1,000 need manager approval before any money moves. Refunds above $5,000 are high risk and are escalated. "
+        "Refunds are issued to the original payment method and are processed in Stripe test mode in this workspace. "
+        "Invoices over $5,000 are reviewed by a manager before they are issued."
+    ),
+    "Brand voice guide": (
+        "Nexus writes clear, warm and direct customer messages. Use the customer's first name, avoid jargon and exclamation marks, "
+        "keep emails short, and never promise outcomes we cannot guarantee. Sign off with 'The Nexus team'."
+    ),
+}
+
 # Baselines for the dashboard tiles that aren't derived from live rows.
 METRICS = {"tasks_completed_month": 2847, "time_saved_hours": 186}
 
@@ -171,3 +190,9 @@ def seed_if_empty(db):
     )
     db.executemany("INSERT INTO knowledge_sources (name, status, description, icon) VALUES (?,?,?,?)", KNOWLEDGE)
     db.executemany("INSERT INTO metrics (key, value) VALUES (?,?)", METRICS.items())
+
+
+def backfill_knowledge(db):
+    """Databases created before knowledge content existed get it filled in (never overwrites edits)."""
+    for name, content in KNOWLEDGE_CONTENT.items():
+        db.execute("UPDATE knowledge_sources SET content = ? WHERE name = ? AND content = ''", (content, name))

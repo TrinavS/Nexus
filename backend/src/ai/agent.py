@@ -9,7 +9,7 @@ import time
 
 from .. import audit
 from ..db import connect
-from ..security.permissions import AGENT_TOOLS, check
+from ..security.permissions import AGENT_TOOLS, CHAT_TOOLS, check
 from ..timefmt import now_iso
 from .planner import make_plan
 from .tools import TOOLS
@@ -44,6 +44,13 @@ def _run(app, task_id, mode, approved=True, decided_by=""):
 
 # --- helpers --------------------------------------------------------------------------------
 
+def _agent_of(task):
+    """The agent running this task: the plan's choice (covers Nexus Agent, which has no row in `agents`)."""
+    if task["plan_json"]:
+        return json.loads(task["plan_json"])["agent"]
+    return task["agent_name"] or "Nexus Agent"
+
+
 def _task(db, task_id):
     return db.execute(
         "SELECT t.*, a.name AS agent_name FROM tasks t LEFT JOIN agents a ON a.id = t.agent_id WHERE t.id = ?", (task_id,)
@@ -66,7 +73,7 @@ def _audit(db, task_id, actor, agent, action, target, result, detail, icon="chec
 
 def _fail(db, task_id, message):
     task = _task(db, task_id)
-    agent = task["agent_name"] or "Nexus Agent"
+    agent = _agent_of(task)
     db.execute("UPDATE task_steps SET state = 'failed', at = ? WHERE task_id = ? AND state = 'live'", (now_iso(), task_id))
     _status(db, task_id, "Failed")
     _say(db, task_id, f"**I couldn’t finish this task.**\n{message}")
@@ -82,9 +89,10 @@ def _save_ctx(db, task_id, ctx):
 
 def _plan(db, app, task_id):
     task = _task(db, task_id)
-    plan, source = make_plan(task["request"], app.config["OLLAMA_HOST"], app.config["OLLAMA_MODEL"], app.config["OLLAMA_TIMEOUT"])
+    plan, source = make_plan(task["request"])
     agent = plan["agent"]
-    agent_id = db.execute("SELECT id FROM agents WHERE name = ?", (agent,)).fetchone()["id"]
+    row = db.execute("SELECT id FROM agents WHERE name = ?", (agent,)).fetchone()
+    agent_id = row["id"] if row else None  # Nexus Agent is general-purpose and has no card on the Agents page
 
     db.execute("UPDATE tasks SET agent_id = ?, name = ?, plan_json = ?, ctx_json = ?, updated_at = ? WHERE id = ?",
                (agent_id, plan["title"], json.dumps(plan), json.dumps({"approved": []}), now_iso(), task_id))
@@ -93,17 +101,22 @@ def _plan(db, app, task_id):
                    (task_id, i, i, "pending", s["name"], s["detail"]))
     db.commit()
 
-    steps = "\n".join(f"{i}. {s['name']}" for i, s in enumerate(plan["steps"], 1))
-    _say(db, task_id, f"I’ve assigned this to the **{agent}** and planned {len(plan['steps'])} "
-                      f"step{'s' if len(plan['steps']) != 1 else ''}:\n{steps}\nSensitive actions will pause for your approval.")
+    if not _chat_only(plan):
+        steps = "\n".join(f"{i}. {s['name']}" for i, s in enumerate(plan["steps"], 1))
+        _say(db, task_id, f"I’ve assigned this to the **{agent}** and planned {len(plan['steps'])} "
+                          f"step{'s' if len(plan['steps']) != 1 else ''}:\n{steps}\nSensitive actions will pause for your approval.")
     _audit(db, task_id, agent, agent, "Plan created", plan["title"], "Success", f"{len(plan['steps'])} step{'s' if len(plan['steps']) != 1 else ''} · planned by {source}", "spark")
     for note in plan["notes"]:
         _audit(db, task_id, "Policy", agent, "Plan adjusted", plan["title"], "Review", note, "shield")
 
 
+def _chat_only(plan):
+    return all(s["tool"] in CHAT_TOOLS for s in plan["steps"])
+
+
 def _execute(db, app, task_id, start):
     task = _task(db, task_id)
-    agent = task["agent_name"]
+    agent = _agent_of(task)
     plan = json.loads(task["plan_json"])
     ctx = json.loads(task["ctx_json"] or "{}")
     ctx.setdefault("approved", [])
@@ -140,7 +153,7 @@ def _execute(db, app, task_id, start):
 
 
 def _request_approval(db, task, index, step, decision, ctx):
-    tid, agent = task["id"], task["agent_name"]
+    tid, agent = task["id"], _agent_of(task)
     row = db.execute("SELECT position FROM task_steps WHERE task_id = ? AND plan_index = ?", (tid, index)).fetchone()
     db.execute("UPDATE task_steps SET position = position + 1 WHERE task_id = ? AND position >= ?", (tid, row["position"]))
     db.execute("INSERT INTO task_steps (task_id, position, plan_index, state, name, detail) VALUES (?,?,?,?,?,?)",
@@ -162,7 +175,7 @@ def _request_approval(db, task, index, step, decision, ctx):
 
 def _resume(db, app, task_id, approved, decided_by):
     task = _task(db, task_id)
-    agent = task["agent_name"]
+    agent = _agent_of(task)
     ctx = json.loads(task["ctx_json"] or "{}")
     index = ctx.pop("awaiting", None)
     if index is None:
@@ -188,8 +201,13 @@ def _resume(db, app, task_id, approved, decided_by):
 def _finish(db, task_id, agent, plan):
     done = db.execute("SELECT name, detail FROM task_steps WHERE task_id = ? AND state = 'done' AND plan_index IS NOT NULL ORDER BY position",
                       (task_id,)).fetchall()
-    output = "\n".join(f"• {r['name']}: {r['detail']}" if r["detail"] else f"• {r['name']}" for r in done)
+    if _chat_only(plan):  # a conversation: the answer itself is the output
+        output = "\n".join(r["detail"] for r in done if r["detail"])
+        reply = output
+    else:
+        output = "\n".join(f"• {r['name']}: {r['detail']}" if r["detail"] else f"• {r['name']}" for r in done)
+        reply = "**Done.**\n" + output
     db.execute("UPDATE tasks SET output = ? WHERE id = ?", (output, task_id))
     db.execute("UPDATE agents SET tasks_count = tasks_count + 1, last_active = ? WHERE name = ?", (now_iso(), agent))
     _status(db, task_id, "Completed")
-    _say(db, task_id, "**Done.**\n" + output)
+    _say(db, task_id, reply)

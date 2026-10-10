@@ -1,7 +1,10 @@
+import threading
+
 from flask import Flask, jsonify
 from flask_cors import CORS
 from werkzeug.exceptions import HTTPException
 
+from .src.ai import llm
 from .src.config import Config
 from .src.db import init_db
 from .src.routes.agents import agents_bp
@@ -21,6 +24,9 @@ def create_app(config=None):
 
     CORS(app, resources={r"/api/*": {"origins": app.config["CORS_ORIGINS"]}})
     init_db(app)
+    llm.configure(app.config)
+    if app.config["OLLAMA_WARMUP"]:
+        threading.Thread(target=llm.warm_up, daemon=True, name="ollama-warmup").start()
 
     for bp in (health_bp, ai_bp, agents_bp, tasks_bp, approvals_bp, audit_bp, workspace_bp):
         app.register_blueprint(bp)
