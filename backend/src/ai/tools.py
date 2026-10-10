@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 from datetime import datetime, timedelta
 
-from .. import crm, marketing, webinars
+from .. import crm, inventory, marketing, webinars
 from . import llm
 from .ollama import OllamaError
 
@@ -237,6 +237,102 @@ def create_webinar_draft(args, ctx, db):
                                "durationMin": 45, "capacity": min(100, webinars.attendee_cap(db))}, "Sales Agent")
     ctx["webinar_id"] = wid
     return f"Draft “{title}” created for {start.strftime('%b')} {start.day} at 10:00 AM ({by}). Review the details and publish it on the Webinars page."
+
+
+# --- Inventory tools --------------------------------------------------------------------------
+
+@tool("check_stock", "search", "Check current stock for a product by SKU or ID. args: sku (or product_id)")
+def check_stock(args, ctx, db):
+    sku = args.get("sku")
+    product_id = args.get("product_id")
+    if sku:
+        product = inventory.get_product_by_sku(db, sku.upper())
+    elif product_id:
+        product = inventory.get_product(db, int(product_id))
+    else:
+        raise ValueError("Provide sku or product_id")
+    if not product:
+        raise ValueError("Product not found")
+    ctx["product"] = product
+    return f"{product['sku']} · {product['name']}: {product['quantityOnHand']} on hand, {product['quantityAvailable']} available (reorder at {product['reorderPoint']})"
+
+
+@tool("list_low_stock", "alert", "List products at or below their reorder point. args: none")
+def list_low_stock(args, ctx, db):
+    low = inventory.get_low_stock(db)
+    if not low:
+        return "No products are below their reorder point."
+    ctx["low_stock"] = low
+    lines = [f"{p['sku']} · {p['name']}: {p['quantityAvailable']} avail (reorder at {p['reorderPoint']})" for p in low]
+    return f"{len(low)} product(s) low on stock:\n" + "\n".join(lines)
+
+
+@tool("adjust_stock", "edit", "Adjust stock quantity (count, damage, write-off). args: sku, delta (+/- qty), reason. SENSITIVE for large adjustments")
+def adjust_stock_tool(args, ctx, db):
+    sku = args.get("sku")
+    delta = args.get("delta")
+    reason = args.get("reason", "Manual adjustment")
+    if not sku or delta is None:
+        raise ValueError("sku and delta are required")
+    product = inventory.get_product_by_sku(db, sku.upper())
+    if not product:
+        raise ValueError(f"Product {sku} not found")
+    result = inventory.adjust_stock(db, product["id"], int(delta), reason)
+    return f"Adjusted {sku}: {result['quantityOnHand']} on hand, {result['quantityAvailable']} available ({'+' if delta > 0 else ''}{delta})"
+
+
+@tool("create_purchase_order", "file", "Create a purchase order for a supplier. args: supplier_id, items[{product_id, quantity, unit_cost}], notes. SENSITIVE if over threshold")
+def create_purchase_order_tool(args, ctx, db):
+    supplier_id = args.get("supplier_id")
+    items = args.get("items", [])
+    notes = args.get("notes", "")
+    if not supplier_id or not items:
+        raise ValueError("supplier_id and items are required")
+    for item in items:
+        if not item.get("product_id") or not item.get("quantity") or not item.get("unit_cost"):
+            raise ValueError("Each item needs product_id, quantity, and unit_cost")
+    po = inventory.create_purchase_order(db, int(supplier_id), items, notes, "Procurement Agent")
+    ctx["purchase_order"] = po
+    return f"Created {po['poNumber']} for supplier {supplier_id} · {len(items)} items · ${po['totalAmount']:,.2f}"
+
+
+@tool("receive_purchase_order", "inbox", "Record received items for a purchase order. args: po_id, receipts[{product_id, quantity_received}]")
+def receive_purchase_order_tool(args, ctx, db):
+    po_id = args.get("po_id")
+    receipts = args.get("receipts", [])
+    if not po_id or not receipts:
+        raise ValueError("po_id and receipts are required")
+    po = inventory.receive_purchase_order(db, int(po_id), receipts, "Procurement Agent")
+    return f"Received {len(receipts)} line items on {po['poNumber']} · status: {po['status']}"
+
+
+@tool("reserve_inventory", "lock", "Reserve stock for a sales order. args: sku, order_id, quantity, order_type (sale/transfer), expires_hours")
+def reserve_inventory_tool(args, ctx, db):
+    sku = args.get("sku")
+    order_id = args.get("order_id")
+    quantity = args.get("quantity")
+    order_type = args.get("order_type", "sale")
+    expires_hours = args.get("expires_hours", 48)
+    if not sku or not order_id or not quantity:
+        raise ValueError("sku, order_id, and quantity are required")
+    product = inventory.get_product_by_sku(db, sku.upper())
+    if not product:
+        raise ValueError(f"Product {sku} not found")
+    res_id = inventory.reserve_stock(db, product["id"], order_id, order_type, int(quantity), int(expires_hours))
+    return f"Reserved {quantity} of {sku} for {order_type} order {order_id} (reservation #{res_id})"
+
+
+@tool("suggest_reorders", "spark", "Get AI reorder suggestions based on stock levels and supplier lead times. args: none")
+def suggest_reorders_tool(args, ctx, db):
+    result = inventory.suggest_reorders(db)
+    ctx["reorder_suggestions"] = result
+    if not result["suggestions"]:
+        return result["message"]
+    lines = []
+    for s in result["suggestions"]:
+        sup = s["supplier"]
+        lines.append(f"{sup['name']} (lead time: {sup['leadTimeDays']}d): ${s['totalEstimatedCost']:,.2f} for {len(s['items'])} items")
+    return f"{result['message']}:\n" + "\n".join(lines)
 
 
 @tool("respond", "spark", "Reply to greetings and small talk, or politely decline anything outside Nexus's scope. args: message")

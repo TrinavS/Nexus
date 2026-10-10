@@ -11,6 +11,7 @@ import Integrations from './pages/Integrations'
 import Knowledge from './pages/Knowledge'
 import Inbox from './pages/Inbox'
 import Crm from './pages/Crm'
+import Inventory from './pages/Inventory'
 import Billing from './pages/Billing'
 import Marketing from './pages/Marketing'
 import CampaignDetail from './pages/CampaignDetail'
@@ -34,6 +35,7 @@ export default function App() {
         <Route path="/approvals" element={<Approvals />} />
         <Route path="/inbox" element={<Inbox />} />
         <Route path="/crm" element={<Crm />} />
+        <Route path="/inventory" element={<Inventory />} />
         <Route path="/marketing" element={<Marketing />} />
         <Route path="/marketing/:id" element={<CampaignDetail />} />
         <Route path="/webinars" element={<Webinars />} />

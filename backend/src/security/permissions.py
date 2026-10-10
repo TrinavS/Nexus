@@ -8,15 +8,15 @@ from html import escape
 
 # The numbers (refund and discount limits...) are workspace settings stored in the database; see settings.py.
 # `check` receives them as `policy`; these fallbacks only apply when it is called without one.
-DEFAULT_POLICY = {"refund_review_threshold": 1000, "refund_high_risk_threshold": 5000, "discount_limit_pct": 15, "invoice_review_threshold": 5000}
+DEFAULT_POLICY = {"refund_review_threshold": 1000, "refund_high_risk_threshold": 5000, "discount_limit_pct": 15, "invoice_review_threshold": 5000, "po_review_threshold": 5000, "stock_adjustment_threshold": 100}
 
 # Tools that only talk; any agent may use them. A plan made of nothing else goes to the general-purpose Nexus Agent.
 CHAT_TOOLS = {"respond", "answer_question"}
 
 AGENT_TOOLS = {
-    "Sales Agent": {"search_leads", "draft_emails", "send_emails", "send_discount_offer", "create_campaign_draft", "create_webinar_draft"} | CHAT_TOOLS,
-    "Finance Agent": {"get_invoice", "issue_refund", "create_invoice", "summarize_approvals"} | CHAT_TOOLS,
-    "Procurement Agent": {"search_vendors"} | CHAT_TOOLS,
+    "Sales Agent": {"search_leads", "draft_emails", "send_emails", "send_discount_offer", "create_campaign_draft", "create_webinar_draft", "check_stock", "reserve_inventory"} | CHAT_TOOLS,
+    "Finance Agent": {"get_invoice", "issue_refund", "create_invoice", "summarize_approvals", "check_stock"} | CHAT_TOOLS,
+    "Procurement Agent": {"search_vendors", "check_stock", "list_low_stock", "adjust_stock", "create_purchase_order", "receive_purchase_order", "suggest_reorders"} | CHAT_TOOLS,
     "Scheduling Agent": {"create_event"} | CHAT_TOOLS,
     "Nexus Agent": set(CHAT_TOOLS),
 }
@@ -111,5 +111,30 @@ def check(tool, args, ctx, policy=None):
                 f"Create an invoice for <strong>{customer}</strong>.",
                 _money(amount),
                 "Large invoices are reviewed before they are issued.",
+            )
+
+    if tool == "create_purchase_order":
+        items = args.get("items", [])
+        total = sum((item.get("quantity", 0) or 0) * (item.get("unit_cost", item.get("unitCost", 0)) or 0) for item in items)
+        if total > policy["po_review_threshold"]:
+            supplier = ctx.get("supplier_name") or f"supplier {args.get('supplier_id') or args.get('supplierId')}"
+            return Decision(
+                "High" if total > policy["po_review_threshold"] * 2 else "Medium",
+                f"Purchase order exceeds {_money(policy['po_review_threshold'])} review threshold",
+                f"Create a purchase order for <strong>{escape(str(supplier))}</strong> with {len(items)} line items.",
+                _money(total),
+                f"Total: {_money(total)}. Large orders require manager approval.",
+            )
+
+    if tool == "adjust_stock":
+        signed = int(args.get("delta") or 0)
+        if abs(signed) > policy["stock_adjustment_threshold"]:
+            sku = args.get("sku") or ctx.get("product", {}).get("sku", "the product")
+            return Decision(
+                "Medium",
+                f"Stock adjustment exceeds {policy['stock_adjustment_threshold']} units",
+                f"Adjust stock for <strong>{escape(str(sku))}</strong> by {signed:+d} units.",
+                f"{abs(signed)} units",
+                f"Reason: {args.get('reason', 'Manual adjustment')}. Large adjustments are reviewed.",
             )
     return None
