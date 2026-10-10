@@ -111,3 +111,4 @@
   .ib-placeholder{grid-column:1;min-height:200px}
   .ib-msg{max-width:92%}
 }
+@media(max-width:820px){.ib-metrics.hide-on-open{display:none}}

@@ -79,7 +79,7 @@ export default function Inbox() {
         ) : null}
       </PageHeading>
 
-      <div className="metrics">
+      <div className={'metrics ib-metrics' + (openId ? ' hide-on-open' : '')}>
         <Metric label="Open conversations" value={meta ? String(meta.open) : '—'} note={meta ? `${meta.unread} unread` : ''} icon="chat" />
         <Metric label="Unassigned" value={meta ? String(meta.unassigned) : '—'} note={meta ? `${meta.mine} assigned to you` : ''} icon="users" />
         <Metric label="High priority" value={meta ? String(meta.urgent) : '—'} note="high or urgent, still open" icon="bolt" />

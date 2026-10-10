@@ -95,3 +95,9 @@ a.nav-item.active {
 .table-wrap{max-width:100%;-webkit-overflow-scrolling:touch}
 @media(max-width:700px){.bi-table{display:block;overflow-x:auto;max-width:100%}}
 @media(max-width:850px){.dashboard-grid,.layout-two,.layout-wide{grid-template-columns:minmax(0,1fr)}}
+.knowledge-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:1024px){.knowledge-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){.knowledge-grid{grid-template-columns:minmax(0,1fr)}}
+.brand-name-wrap{display:flex;flex-direction:column;min-width:0}
+.top-profile-name,.crumb strong{white-space:nowrap}
+.crumb{min-width:0;overflow:hidden}
