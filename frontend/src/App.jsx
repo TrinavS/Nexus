@@ -20,6 +20,7 @@ import WebinarRegister from './pages/WebinarRegister'
 import Settings from './pages/Settings'
 import Login from './pages/Login'
 import Orders from './pages/Orders'
+import BusinessIntelligence from './pages/BusinessIntelligence'
 
 export default function App() {
   return (
@@ -35,6 +36,7 @@ export default function App() {
         <Route path="/approvals" element={<Approvals />} />
         <Route path="/inbox" element={<Inbox />} />
         <Route path="/orders" element={<Orders />} />
+        <Route path="/analytics" element={<BusinessIntelligence />} />
         <Route path="/crm" element={<Crm />} />
         <Route path="/marketing" element={<Marketing />} />
         <Route path="/marketing/:id" element={<CampaignDetail />} />
