@@ -1,4 +1,10 @@
-from flask import Blueprint, abort, request
+import csv
+import io
+
+from flask import Blueprint, Response, abort, request
+
+from .. import analytics
+from ..db import get_db
 
 from ..ai import llm
 from ..ai.ollama import OllamaError
@@ -104,3 +110,28 @@ def report():
         return {"summary": summary, "recommendations": recommendations, "generatedBy": llm.model_name()}
     except (OllamaError, AttributeError, TypeError, ValueError):
         return fallback
+
+
+def _days():
+    raw = request.args.get("days", "30")
+    days = int(raw) if raw.isdigit() else 0
+    if days not in analytics.PERIODS:
+        abort(400, f"days must be one of: {', '.join(map(str, analytics.PERIODS))}.")
+    return days
+
+
+@analytics_bp.get("/overview")
+def overview():
+    """Cross-module performance for the last 7, 30 or 90 days, each compared with the period before."""
+    return analytics.report(get_db(), _days())
+
+
+@analytics_bp.get("/export")
+def export():
+    r = analytics.report(get_db(), _days())
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(["section", "metric", f"last {r['days']} days", "previous period"])
+    for row in analytics.csv_rows(r):
+        w.writerow([("'" + c) if isinstance(c, str) and c and c[0] in "=+-@" else c for c in row])
+    return Response(out.getvalue(), mimetype="text/csv", headers={"Content-Disposition": f'attachment; filename="nexus-analytics-{r["days"]}d.csv"'})

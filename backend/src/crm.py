@@ -55,6 +55,7 @@ def add_lead(db, company, name="", email="", source="Manual", owner=""):
         (name or "Unknown contact", company.strip(), email, "New lead", owner, source, now, now),
     )
     db.commit()
+    record_stage(db, cur.lastrowid, None, "New lead", owner or "System")
     announce_created(db, cur.lastrowid)
     return cur.lastrowid
 
@@ -66,8 +67,15 @@ def add_contact(db, name, company, email="", phone="", stage="New lead", owner="
         (name, company, email, phone, stage, owner, source, now, now),
     )
     db.commit()
+    record_stage(db, cur.lastrowid, None, stage, owner or "System")
     announce_created(db, cur.lastrowid)
     return cur.lastrowid
+
+
+def record_stage(db, contact_id, from_stage, to_stage, by=""):
+    """Remember that a contact entered a stage (analytics reads conversion and time-in-stage from this)."""
+    db.execute("INSERT INTO stage_history (contact_id, from_stage, to_stage, at, by) VALUES (?,?,?,?,?)", (contact_id, from_stage, to_stage, now_iso(), by))
+    db.commit()
 
 
 def announce_created(db, contact_id):

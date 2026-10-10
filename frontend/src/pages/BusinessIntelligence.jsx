@@ -3,6 +3,7 @@ import { api } from '../api'
 import Icon from '../icons/Icon'
 import Metric from '../components/ui/Metric'
 import PageHeading from '../components/ui/PageHeading'
+import PerformanceOverview from '../components/analytics/PerformanceOverview'
 import { useToast } from '../context/toast'
 import { useApi } from '../hooks/useApi'
 
@@ -170,6 +171,7 @@ export default function BusinessIntelligence() {
   return (
     <div className="bi-page">
       <PageHeading eyebrow="INSIGHTS" title="Business intelligence" desc="A consolidated view of company performance across your workspace." />
+      <PerformanceOverview />
       <div className="demo-banner bi-source-banner">
         <Icon name="chart" />
         <span>Revenue and customer purchase metrics use the order records saved in this browser. Marketing, CRM and webinar metrics load from their workspace data.</span>

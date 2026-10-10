@@ -327,3 +327,17 @@ def backfill_order_data(db, demo=False):
         for _ in range(rng.randint(0, 3) + (12 if spike else 0)):
             when = day.replace(hour=rng.randint(8, 20), minute=rng.randint(0, 59), second=0, microsecond=0)
             place(when, seasonal, qty_bump=6 if spike else 0)
+
+
+def backfill_stage_history(db):
+    """Rebuild each contact's stage history from what the CRM timeline already says (once), so older data counts in analytics."""
+    if db.execute("SELECT 1 FROM meta WHERE key = 'stage_history_backfilled'").fetchone():
+        return
+    for c in db.execute("SELECT id, stage, created_at FROM contacts").fetchall():
+        moves = db.execute("SELECT summary, created_at FROM crm_activities WHERE contact_id = ? AND kind = 'stage' AND summary LIKE 'Stage: % → %' ORDER BY created_at, id", (c["id"],)).fetchall()
+        parsed = [(m["summary"][7:].split(" → ", 1), m["created_at"]) for m in moves]
+        first = parsed[0][0][0] if parsed else c["stage"]
+        db.execute("INSERT INTO stage_history (contact_id, from_stage, to_stage, at, by) VALUES (?,?,?,?,?)", (c["id"], None, first, c["created_at"], "Backfill"))
+        for (a, b), at in parsed:
+            db.execute("INSERT INTO stage_history (contact_id, from_stage, to_stage, at, by) VALUES (?,?,?,?,?)", (c["id"], a, b, at, "Backfill"))
+    db.execute("INSERT INTO meta (key, value) VALUES ('stage_history_backfilled', '1')")

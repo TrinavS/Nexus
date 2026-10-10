@@ -144,6 +144,17 @@ CREATE TABLE IF NOT EXISTS crm_activities (
 );
 CREATE INDEX IF NOT EXISTS idx_crm_activities_contact ON crm_activities(contact_id);
 
+CREATE TABLE IF NOT EXISTS stage_history (             -- every time a contact enters a pipeline stage (from_stage is NULL for the stage they were created in)
+    id         INTEGER PRIMARY KEY,
+    contact_id INTEGER NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+    from_stage TEXT,
+    to_stage   TEXT NOT NULL,
+    at         TEXT NOT NULL,
+    by         TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_stage_history_contact ON stage_history(contact_id, id);
+CREATE INDEX IF NOT EXISTS idx_stage_history_to ON stage_history(to_stage, at);
+
 CREATE TABLE IF NOT EXISTS campaigns (
     id           INTEGER PRIMARY KEY,
     name         TEXT NOT NULL,
@@ -537,7 +548,7 @@ def close_db(_exc=None):
 def init_db(app):
     """Create tables and seed demo data on first run."""
     from .billing import ensure_subscription
-    from .seed import (backfill_crm, backfill_inbox, backfill_knowledge, backfill_order_data,
+    from .seed import (backfill_crm, backfill_inbox, backfill_knowledge, backfill_order_data, backfill_stage_history,
                        backfill_webhook_tokens, backfill_workflows, seed_if_empty)
 
     path = Path(app.config["DATABASE_PATH"])
@@ -568,4 +579,5 @@ def init_db(app):
         backfill_workflows(db)
         backfill_webhook_tokens(db)
         backfill_inbox(db)
+        backfill_stage_history(db)
         db.commit()

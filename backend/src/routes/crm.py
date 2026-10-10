@@ -119,6 +119,7 @@ def create_contact():
          values["owner"], values["active_conversation"], "Manual", now, now),
     )
     db.commit()
+    crm.record_stage(db, cur.lastrowid, None, values["stage"], _user())
     crm.log_activity(db, cur.lastrowid, "created", f"Added to the CRM as {values['stage'].lower()}", author=_user())
     _record(db, "Contact added", f"{values['name']} · {values['company']}", f"Stage: {values['stage']}")
     crm.announce_created(db, cur.lastrowid)
@@ -161,6 +162,7 @@ def update_contact(contact_id):
         _record(db, "Marketing consent changed", f"{row['name']} · {row['company']}",
                 "Unsubscribed" if values["marketing_opt_out"] else "Resubscribed")
     if "stage" in values and values["stage"] != row["stage"]:
+        crm.record_stage(db, contact_id, row["stage"], values["stage"], _user())
         crm.log_activity(db, contact_id, "stage", f"Stage: {row['stage']} → {values['stage']}", author=_user())
         _record(db, "Contact stage changed", f"{row['name']} · {row['company']}", f"{row['stage']} → {values['stage']}")
         events.emit(db, "contact.stage_changed", {"contact_id": contact_id, "name": row["name"], "company": row["company"], "email": row["email"],

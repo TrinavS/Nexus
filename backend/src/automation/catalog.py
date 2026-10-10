@@ -140,6 +140,7 @@ def crm_update_stage(db, p, ctx):
     if stage != row["stage"]:
         db.execute("UPDATE contacts SET stage = ?, updated_at = ? WHERE id = ?", (stage, now_iso(), row["id"]))
         db.commit()
+        crm.record_stage(db, row["id"], row["stage"], stage, _actor(ctx))
         crm.log_activity(db, row["id"], "stage", f"Stage: {row['stage']} → {stage}", author=_actor(ctx))
         from .. import events
         events.emit(db, "contact.stage_changed", {"contact_id": row["id"], "name": row["name"], "company": row["company"], "email": row["email"],
