@@ -1,0 +1,18 @@
+"""Single place that writes the audit trail (the table itself is append-only, see db.SCHEMA)."""
+from .timefmt import now_iso
+
+# What an event is about; powers the "All actions" filter on the Activity page.
+CATEGORIES = {"approval": "Approval", "data": "Data access", "action": "Action", "system": "Planning & tasks"}
+DATA_TOOLS = {"search_leads", "get_invoice", "search_vendors", "summarize_approvals"}
+
+
+def tool_category(tool):
+    return "data" if tool in DATA_TOOLS else "action"
+
+
+def log(db, actor, agent, action, target, result, detail="", icon="check", task_id=None, category="system"):
+    db.execute(
+        "INSERT INTO audit_log (ts, actor, agent, action, target, result, detail, icon, task_id, category) VALUES (?,?,?,?,?,?,?,?,?,?)",
+        (now_iso(), actor, agent, action, target, result, detail, icon, task_id, category),
+    )
+    db.commit()

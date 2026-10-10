@@ -1,4 +1,5 @@
 """Human decisions on paused actions."""
+from .. import audit
 from ..ai.agent import resume_task
 from ..timefmt import now_iso
 
@@ -31,12 +32,8 @@ def decide(db, app, approval_id, approve, decided_by, note=""):
         detail += " (self-approved: requester and reviewer are the same person)"
     if note:
         detail += f" · “{note}”"
-    db.execute(
-        "INSERT INTO audit_log (ts, actor, agent, action, target, result, detail, icon) VALUES (?,?,?,?,?,?,?,?)",
-        (now_iso(), decided_by, approval["agent"], f"Approval {status}", task["name"] if task else approval_id,
-         "Success" if approve else "Rejected", detail, "shield"),
-    )
-    db.commit()
+    audit.log(db, decided_by, approval["agent"], f"Approval {status}", task["name"] if task else approval_id,
+              "Success" if approve else "Rejected", detail, "shield", approval["task_id"], "approval")
 
     if approval["task_id"]:
         resume_task(app, approval["task_id"], approve, decided_by)

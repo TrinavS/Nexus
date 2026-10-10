@@ -1,5 +1,6 @@
 from flask import Blueprint, abort, current_app, request
 
+from .. import audit
 from ..ai.agent import start_task
 from ..db import get_db
 from ..timefmt import clock_label, clock_seconds, day_label, now_iso
@@ -80,6 +81,7 @@ def create_task():
     )
     db.execute("INSERT INTO task_messages (task_id, role, content, created_at) VALUES (?,?,?,?)", (task_id, "user", text, now))
     db.commit()
+    audit.log(db, current_app.config["CURRENT_USER"], "Nexus", "Task created", text[:80], "Success", text[:200], "send", task_id, "system")
 
     start_task(current_app._get_current_object(), task_id)
     return get_task(task_id), 201

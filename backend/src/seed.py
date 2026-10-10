@@ -86,13 +86,16 @@ APPROVALS = [
 ]
 
 AUDIT = [
-    # ts, actor, agent, action, target, result, detail, icon
-    (_at(0, 9, 42, 15), "Sarah Chen", "Sales Agent", "Requested approval", "Outbound emails", "Pending", "Human review required before email delivery", "shield"),
-    (_at(0, 9, 42, 14), "Sales Agent", "Sales Agent", "Drafted emails", "9 lead records", "Success", "9 personalized drafts prepared · not sent", "mail"),
-    (_at(0, 9, 42, 8), "Sales Agent", "Sales Agent", "Search CRM records", "12 lead profiles", "Success", "Sales Agent searched 12 lead profiles", "users"),
-    (_at(0, 8, 41, 4), "Finance Agent", "Finance Agent", "Policy check", "Refund · INV-2084", "Review", "Refund amount exceeds $1,000 review threshold", "check"),
-    (_at(0, 8, 41, 2), "Finance Agent", "Finance Agent", "Read invoice", "INV-2084", "Success", "Finance Agent accessed INV-2084 in demo billing", "file"),
-    (_at(1, 16, 32, 20), "Procurement Agent", "Procurement", "Supplier search", "Packaging vendors", "Failed", "Vendor directory timed out", "file"),
+    # ts, actor, agent, action, target, result, detail, icon, task_id, category
+    (_at(0, 9, 42, 0), "Sarah Chen", "Nexus", "Task created", "Follow up with last week’s leads", "Success", "Send follow-up emails to leads from last week.", "send", "NXS-2048", "system"),
+    (_at(0, 9, 42, 8), "Sales Agent", "Sales Agent", "Search CRM records", "12 lead profiles", "Success", "Sales Agent searched 12 lead profiles", "users", "NXS-2048", "data"),
+    (_at(0, 9, 42, 14), "Sales Agent", "Sales Agent", "Drafted emails", "9 lead records", "Success", "9 personalized drafts prepared · not sent", "mail", "NXS-2048", "action"),
+    (_at(0, 9, 42, 15), "Sarah Chen", "Sales Agent", "Requested approval", "Outbound emails", "Pending", "Human review required before email delivery", "shield", "NXS-2048", "approval"),
+    (_at(0, 8, 41, 0), "Sarah Chen", "Nexus", "Task created", "Refund request · INV-2084", "Success", "Refund the duplicate payment on INV-2084.", "send", "NXS-2045", "system"),
+    (_at(0, 8, 41, 2), "Finance Agent", "Finance Agent", "Read invoice", "INV-2084", "Success", "Finance Agent accessed INV-2084 in demo billing", "file", "NXS-2045", "data"),
+    (_at(0, 8, 41, 4), "Finance Agent", "Finance Agent", "Requested approval", "Refund · INV-2084", "Pending", "Refund amount exceeds $1,000 review threshold", "shield", "NXS-2045", "approval"),
+    (_at(1, 16, 32, 5), "Ava Thompson", "Nexus", "Task created", "Find suppliers for packaging", "Success", "Find suppliers for packaging.", "send", "NXS-2044", "system"),
+    (_at(1, 16, 32, 20), "Procurement Agent", "Procurement Agent", "Supplier search", "Packaging vendors", "Failed", "Vendor directory timed out", "search", "NXS-2044", "data"),
 ]
 
 INTEGRATIONS = [
@@ -161,7 +164,7 @@ def seed_if_empty(db):
         APPROVALS,
     )
     db.executemany(
-        "INSERT INTO audit_log (ts, actor, agent, action, target, result, detail, icon) VALUES (?,?,?,?,?,?,?,?)", AUDIT
+        "INSERT INTO audit_log (ts, actor, agent, action, target, result, detail, icon, task_id, category) VALUES (?,?,?,?,?,?,?,?,?,?)", AUDIT
     )
     db.executemany(
         "INSERT INTO integrations (name, description, brand, icon, status, connected) VALUES (?,?,?,?,?,?)", INTEGRATIONS

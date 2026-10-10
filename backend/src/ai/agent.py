@@ -7,6 +7,7 @@ import json
 import threading
 import time
 
+from .. import audit
 from ..db import connect
 from ..security.permissions import AGENT_TOOLS, check
 from ..timefmt import now_iso
@@ -59,12 +60,8 @@ def _status(db, task_id, status):
     db.commit()
 
 
-def _audit(db, actor, agent, action, target, result, detail, icon="check"):
-    db.execute(
-        "INSERT INTO audit_log (ts, actor, agent, action, target, result, detail, icon) VALUES (?,?,?,?,?,?,?,?)",
-        (now_iso(), actor, agent, action, target, result, detail, icon),
-    )
-    db.commit()
+def _audit(db, task_id, actor, agent, action, target, result, detail, icon="check", category="system"):
+    audit.log(db, actor, agent, action, target, result, detail, icon, task_id, category)
 
 
 def _fail(db, task_id, message):
@@ -73,7 +70,7 @@ def _fail(db, task_id, message):
     db.execute("UPDATE task_steps SET state = 'failed', at = ? WHERE task_id = ? AND state = 'live'", (now_iso(), task_id))
     _status(db, task_id, "Failed")
     _say(db, task_id, f"**I couldn’t finish this task.**\n{message}")
-    _audit(db, agent, agent, "Task failed", task["name"], "Failed", message, "file")
+    _audit(db, task_id, agent, agent, "Task failed", task["name"], "Failed", message, "file")
 
 
 def _save_ctx(db, task_id, ctx):
@@ -99,9 +96,9 @@ def _plan(db, app, task_id):
     steps = "\n".join(f"{i}. {s['name']}" for i, s in enumerate(plan["steps"], 1))
     _say(db, task_id, f"I’ve assigned this to the **{agent}** and planned {len(plan['steps'])} "
                       f"step{'s' if len(plan['steps']) != 1 else ''}:\n{steps}\nSensitive actions will pause for your approval.")
-    _audit(db, agent, agent, "Plan created", plan["title"], "Success", f"{len(plan['steps'])} steps · planned by {source}", "spark")
+    _audit(db, task_id, agent, agent, "Plan created", plan["title"], "Success", f"{len(plan['steps'])} step{'s' if len(plan['steps']) != 1 else ''} · planned by {source}", "spark")
     for note in plan["notes"]:
-        _audit(db, "Policy", agent, "Plan adjusted", plan["title"], "Review", note, "shield")
+        _audit(db, task_id, "Policy", agent, "Plan adjusted", plan["title"], "Review", note, "shield")
 
 
 def _execute(db, app, task_id, start):
@@ -136,7 +133,7 @@ def _execute(db, app, task_id, start):
             return _fail(db, task_id, f"“{s['name']}” failed: {e}")
 
         db.execute("UPDATE task_steps SET state = 'done', detail = ?, at = ? WHERE id = ?", (result, now_iso(), row["id"]))
-        _audit(db, agent, agent, s["name"], task["name"], "Success", result, TOOLS[s["tool"]].icon)
+        _audit(db, task_id, agent, agent, s["name"], task["name"], "Success", result, TOOLS[s["tool"]].icon, audit.tool_category(s["tool"]))
         _save_ctx(db, task_id, ctx)
 
     _finish(db, task_id, agent, plan)
@@ -160,7 +157,7 @@ def _request_approval(db, task, index, step, decision, ctx):
     _save_ctx(db, tid, ctx)
     _status(db, tid, "Awaiting approval")
     _say(db, tid, f"**Approval required**\n{decision.reason}. “{step['name']}” will not run until a manager approves it.")
-    _audit(db, person, agent, "Requested approval", step["name"], "Pending", decision.reason, "shield")
+    _audit(db, tid, person, agent, "Requested approval", step["name"], "Pending", decision.reason, "shield", "approval")
 
 
 def _resume(db, app, task_id, approved, decided_by):

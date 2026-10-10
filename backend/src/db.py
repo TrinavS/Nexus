@@ -74,8 +74,18 @@ CREATE TABLE IF NOT EXISTS audit_log (
     target  TEXT NOT NULL,
     result  TEXT NOT NULL,
     detail  TEXT NOT NULL DEFAULT '',
-    icon    TEXT NOT NULL DEFAULT 'check'
+    icon    TEXT NOT NULL DEFAULT 'check',
+    task_id TEXT,                              -- deliberately no FK: the trail must outlive the task
+    category TEXT NOT NULL DEFAULT 'system'    -- approval | data | action | system
 );
+CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit_log(ts);
+CREATE INDEX IF NOT EXISTS idx_audit_task ON audit_log(task_id);
+
+-- The audit trail is append-only: the database refuses edits and deletes, whatever the app does.
+CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit_log
+BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit_log
+BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
 
 CREATE TABLE IF NOT EXISTS integrations (
     id          INTEGER PRIMARY KEY,
@@ -100,6 +110,20 @@ CREATE TABLE IF NOT EXISTS metrics (
     value REAL NOT NULL
 );
 """
+
+
+# Columns added after the first release: (table, column, definition). Applied to existing databases on startup.
+MIGRATIONS = [
+    ("audit_log", "task_id", "TEXT"),
+    ("audit_log", "category", "TEXT NOT NULL DEFAULT 'system'"),
+]
+
+
+def migrate(db):
+    for table, column, definition in MIGRATIONS:
+        cols = [r["name"] for r in db.execute(f"PRAGMA table_info({table})")]
+        if cols and column not in cols:  # empty `cols` means a fresh database; SCHEMA will create it
+            db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
 
 def connect(path):
@@ -132,6 +156,7 @@ def init_db(app):
     with app.app_context():
         db = get_db()
         db.execute("PRAGMA journal_mode = WAL")
+        migrate(db)
         db.executescript(SCHEMA)
         seed_if_empty(db)
         db.commit()
