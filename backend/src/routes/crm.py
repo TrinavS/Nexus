@@ -134,11 +134,16 @@ def get_contact(contact_id):
     tasks = db.execute(
         "SELECT DISTINCT t.id, t.name, t.status, t.started_at FROM crm_activities a JOIN tasks t ON t.id = a.task_id "
         "WHERE a.contact_id = ? ORDER BY t.started_at DESC", (contact_id,)).fetchall()
+    team_tasks = db.execute(
+        "SELECT t.id, t.title, t.status, t.due_at, t.priority, m.name AS assignee FROM team_tasks t "
+        "LEFT JOIN team_members m ON m.id=t.assignee_id WHERE t.contact_id=? ORDER BY t.created_at DESC LIMIT 25", (contact_id,)
+    ).fetchall()
     return {
         **crm.serialize(row),
         "activities": [{"id": a["id"], "kind": a["kind"], "summary": a["summary"], "taskId": a["task_id"], "author": a["author"],
                         "when": day_label(a["created_at"]), "ago": ago(a["created_at"])} for a in acts],
         "tasks": [{"id": t["id"], "name": t["name"], "status": t["status"], "started": day_label(t["started_at"])} for t in tasks],
+        "teamTasks": [{"id": t["id"], "title": t["title"], "status": t["status"], "dueAt": t["due_at"], "priority": t["priority"], "assignee": t["assignee"]} for t in team_tasks],
         "conversations": inbox.conversations_for_contact(db, contact_id),
         "orders": order_store.orders_of_contact(db, contact_id),
         # Notes get their own list, so they stay findable however much else happens on the timeline.

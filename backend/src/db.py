@@ -389,6 +389,7 @@ CREATE TABLE IF NOT EXISTS team_tasks (
     priority    TEXT NOT NULL DEFAULT 'medium',
     due_at      TEXT,
     assignee_id INTEGER REFERENCES team_members(id) ON DELETE SET NULL,
+    contact_id  INTEGER REFERENCES contacts(id) ON DELETE SET NULL,
     created_by  TEXT NOT NULL,
     source      TEXT NOT NULL DEFAULT 'Manual',
     created_at  TEXT NOT NULL,
@@ -398,6 +399,27 @@ CREATE TABLE IF NOT EXISTS team_tasks (
 );
 CREATE INDEX IF NOT EXISTS idx_team_tasks_status ON team_tasks(status, due_at);
 CREATE INDEX IF NOT EXISTS idx_team_tasks_assignee ON team_tasks(assignee_id, status);
+CREATE INDEX IF NOT EXISTS idx_team_tasks_contact ON team_tasks(contact_id, status);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_recovery_one_open_task ON team_tasks(contact_id)
+    WHERE contact_id IS NOT NULL AND source='Forgotten lead recovery' AND status IN ('todo','in_progress','in_review');
+
+CREATE TABLE IF NOT EXISTS forgotten_lead_rules (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    stage_days_json TEXT NOT NULL,
+    high_after_days INTEGER NOT NULL DEFAULT 14,
+    urgent_after_days INTEGER NOT NULL DEFAULT 30,
+    updated_by TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS forgotten_lead_states (
+    contact_id INTEGER PRIMARY KEY REFERENCES contacts(id) ON DELETE CASCADE,
+    status TEXT NOT NULL CHECK (status IN ('reviewed','dismissed','resolved')),
+    updated_by TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_forgotten_lead_states_status ON forgotten_lead_states(status, updated_at);
 
 CREATE TABLE IF NOT EXISTS team_task_comments (
     id         INTEGER PRIMARY KEY,
@@ -507,123 +529,58 @@ CREATE TABLE IF NOT EXISTS workflows (
     next_run_at TEXT
 );
 
--- Inventory: Products & Catalogue
 CREATE TABLE IF NOT EXISTS products (
-    id              INTEGER PRIMARY KEY,
-    sku             TEXT NOT NULL UNIQUE,
-    name            TEXT NOT NULL,
-    description     TEXT NOT NULL DEFAULT '',
-    category        TEXT NOT NULL DEFAULT '',
-    unit_cost       REAL NOT NULL DEFAULT 0,
-    sale_price      REAL NOT NULL DEFAULT 0,
-    reorder_point   INTEGER NOT NULL DEFAULT 10,
-    reorder_qty     INTEGER NOT NULL DEFAULT 50,
-    supplier_id     INTEGER REFERENCES suppliers(id),
-    status          TEXT NOT NULL DEFAULT 'active',
-    created_at      TEXT NOT NULL,
-    updated_at      TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_products_sku ON products(sku);
-CREATE INDEX IF NOT EXISTS idx_products_category ON products(category);
-CREATE INDEX IF NOT EXISTS idx_products_status ON products(status);
-
--- Inventory: Current stock levels (one row per product)
-CREATE TABLE IF NOT EXISTS stock_levels (
-    product_id          INTEGER PRIMARY KEY REFERENCES products(id) ON DELETE CASCADE,
-    quantity_on_hand    INTEGER NOT NULL DEFAULT 0,
-    quantity_reserved   INTEGER NOT NULL DEFAULT 0,
-    quantity_available  INTEGER NOT NULL DEFAULT 0,
-    last_counted_at     TEXT,
-    updated_at          TEXT NOT NULL
-);
-
--- Inventory: Stock movement history (append-only)
-CREATE TABLE IF NOT EXISTS stock_movements (
-    id                  INTEGER PRIMARY KEY,
-    product_id          INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
-    type                TEXT NOT NULL,
-    quantity            INTEGER NOT NULL,
-    reason              TEXT NOT NULL,
-    reference_id        TEXT,
-    reference_type      TEXT,
-    unit_cost           REAL,
-    created_by          TEXT NOT NULL,
-    created_at          TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_stock_movements_product ON stock_movements(product_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_stock_movements_reference ON stock_movements(reference_id, reference_type);
-
--- Inventory: Suppliers
-CREATE TABLE IF NOT EXISTS suppliers (
-    id                  INTEGER PRIMARY KEY,
-    name                TEXT NOT NULL,
-    contact_name        TEXT NOT NULL DEFAULT '',
-    email               TEXT NOT NULL DEFAULT '',
-    phone               TEXT NOT NULL DEFAULT '',
-    address             TEXT NOT NULL DEFAULT '',
-    lead_time_days      INTEGER NOT NULL DEFAULT 7,
-    payment_terms       TEXT NOT NULL DEFAULT 'Net 30',
-    status              TEXT NOT NULL DEFAULT 'active',
-    notes               TEXT NOT NULL DEFAULT '',
-    created_at          TEXT NOT NULL,
-    updated_at          TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_suppliers_status ON suppliers(status);
-
--- Inventory: Purchase Orders
-CREATE TABLE IF NOT EXISTS purchase_orders (
-    id                  INTEGER PRIMARY KEY,
-    po_number           TEXT NOT NULL UNIQUE,
-    supplier_id         INTEGER NOT NULL REFERENCES suppliers(id),
-    status              TEXT NOT NULL DEFAULT 'draft',
-    expected_date       TEXT,
-    received_date       TEXT,
-    total_amount        REAL NOT NULL DEFAULT 0,
-    notes               TEXT NOT NULL DEFAULT '',
-    created_by          TEXT NOT NULL,
-    created_at          TEXT NOT NULL,
-    updated_at          TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_po_supplier ON purchase_orders(supplier_id, status);
-CREATE INDEX IF NOT EXISTS idx_po_status ON purchase_orders(status);
-
--- Inventory: Purchase Order Items
-CREATE TABLE IF NOT EXISTS purchase_order_items (
-    id                      INTEGER PRIMARY KEY,
-    po_id                   INTEGER NOT NULL REFERENCES purchase_orders(id) ON DELETE CASCADE,
-    product_id              INTEGER NOT NULL REFERENCES products(id),
-    quantity_ordered        INTEGER NOT NULL,
-    quantity_received       INTEGER NOT NULL DEFAULT 0,
-    unit_cost               REAL NOT NULL,
-    received_at             TEXT
-);
-CREATE INDEX IF NOT EXISTS idx_poi_product ON purchase_order_items(product_id);
-CREATE INDEX IF NOT EXISTS idx_poi_po ON purchase_order_items(po_id);
-
--- Inventory: Inventory Reservations (for sales orders / fulfilment)
-CREATE TABLE IF NOT EXISTS inventory_reservations (
-    id                  INTEGER PRIMARY KEY,
-    product_id          INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
-    order_id            TEXT NOT NULL,
-    order_type          TEXT NOT NULL DEFAULT 'sale',
-    quantity            INTEGER NOT NULL,
-    status              TEXT NOT NULL DEFAULT 'active',
-    expires_at          TEXT,
-    created_at          TEXT NOT NULL,
-    released_at         TEXT
-);
-CREATE INDEX IF NOT EXISTS idx_reservations_product ON inventory_reservations(product_id, status);
-CREATE INDEX IF NOT EXISTS idx_reservations_order ON inventory_reservations(order_id, order_type);
-
--- Store catalogue + recorded sales (the Orders page and the predictive demand forecast).
--- Kept apart from the inventory `products` catalogue above, which tracks cost, reorder points and stock levels.
-CREATE TABLE IF NOT EXISTS store_products (
     id       INTEGER PRIMARY KEY,
     sku      TEXT NOT NULL UNIQUE,
     name     TEXT NOT NULL,
     category TEXT NOT NULL DEFAULT '',
     price    REAL NOT NULL DEFAULT 0,
     stock    INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS inventory_locations (
+    id          INTEGER PRIMARY KEY,
+    code        TEXT NOT NULL UNIQUE,
+    name        TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    address     TEXT NOT NULL DEFAULT '',
+    active      INTEGER NOT NULL DEFAULT 1,
+    created_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS inventory_balances (
+    product_id   INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    location_id  INTEGER NOT NULL REFERENCES inventory_locations(id) ON DELETE CASCADE,
+    quantity     INTEGER NOT NULL DEFAULT 0 CHECK (quantity >= 0),
+    reorder_point INTEGER NOT NULL DEFAULT 0 CHECK (reorder_point >= 0),
+    updated_at   TEXT NOT NULL,
+    PRIMARY KEY (product_id, location_id)
+);
+CREATE INDEX IF NOT EXISTS idx_inventory_balances_location ON inventory_balances(location_id, quantity);
+
+CREATE TABLE IF NOT EXISTS inventory_movements (
+    id            INTEGER PRIMARY KEY,
+    sku           TEXT NOT NULL,
+    product_name  TEXT NOT NULL,
+    location_id   INTEGER NOT NULL REFERENCES inventory_locations(id),
+    location_name TEXT NOT NULL,
+    delta         INTEGER NOT NULL,
+    quantity_after INTEGER NOT NULL CHECK (quantity_after >= 0),
+    reason        TEXT NOT NULL,
+    reference     TEXT NOT NULL DEFAULT '',
+    note          TEXT NOT NULL DEFAULT '',
+    transfer_id   TEXT NOT NULL DEFAULT '',
+    actor         TEXT NOT NULL,
+    created_at    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_inventory_movements_created ON inventory_movements(created_at, id);
+CREATE INDEX IF NOT EXISTS idx_inventory_movements_sku ON inventory_movements(sku, id);
+
+CREATE TABLE IF NOT EXISTS inventory_alerts (
+    product_id   INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    location_id  INTEGER NOT NULL REFERENCES inventory_locations(id) ON DELETE CASCADE,
+    active       INTEGER NOT NULL DEFAULT 0,
+    updated_at   TEXT NOT NULL,
+    PRIMARY KEY (product_id, location_id)
 );
 
 CREATE TABLE IF NOT EXISTS orders (               -- recorded sales used by the predictive analytics demand forecast
@@ -666,46 +623,6 @@ CREATE TABLE IF NOT EXISTS order_notifications (     -- updates sent to customer
     created_at TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS nba_recommendations (       -- next-best-action suggestions. Nothing here runs until a person approves it.
-    id          INTEGER PRIMARY KEY,
-    contact_id  INTEGER NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
-    action      TEXT NOT NULL,                         -- create_task | prepare_followup_email | schedule_reminder
-    status      TEXT NOT NULL DEFAULT 'pending',       -- pending | approved | rejected | superseded
-    title       TEXT NOT NULL,
-    reasons_json  TEXT NOT NULL DEFAULT '[]',          -- why, in plain words
-    evidence_json TEXT NOT NULL DEFAULT '[]',          -- the business records the reasons rest on
-    task_title  TEXT NOT NULL DEFAULT '',              -- for task and reminder actions: what would be created (editable until approved)
-    task_description TEXT NOT NULL DEFAULT '',
-    task_priority TEXT NOT NULL DEFAULT 'medium',
-    task_due_at TEXT,
-    created_at  TEXT NOT NULL,
-    decided_by  TEXT,
-    decided_at  TEXT,
-    decision_note TEXT NOT NULL DEFAULT '',
-    result_json TEXT NOT NULL DEFAULT '{}'             -- what approving it did: the task id, or the saved draft id
-);
-CREATE INDEX IF NOT EXISTS idx_nba_contact ON nba_recommendations(contact_id, id);
-CREATE INDEX IF NOT EXISTS idx_nba_status ON nba_recommendations(status, contact_id);
-
-CREATE TABLE IF NOT EXISTS nba_drafts (                -- every version of every draft (edits and regenerations add rows; nothing is overwritten)
-    id          INTEGER PRIMARY KEY,
-    recommendation_id INTEGER NOT NULL REFERENCES nba_recommendations(id) ON DELETE CASCADE,
-    contact_id  INTEGER NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
-    version     INTEGER NOT NULL,
-    subject     TEXT NOT NULL,
-    body        TEXT NOT NULL,
-    author      TEXT NOT NULL,                         -- the model name, 'built-in template', or the person who edited it
-    kind        TEXT NOT NULL,                         -- model | template | user
-    instruction TEXT NOT NULL DEFAULT '',              -- what the person asked for when regenerating
-    warnings_json TEXT NOT NULL DEFAULT '[]',          -- things the draft says that no record supports
-    saved       INTEGER NOT NULL DEFAULT 0,            -- 1 once approved and filed on the contact
-    delivery    TEXT NOT NULL DEFAULT 'not_sent',      -- not_sent: nothing in Nexus sends these emails
-    created_at  TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_nba_drafts ON nba_drafts(recommendation_id, version);
-CREATE INDEX IF NOT EXISTS idx_nba_drafts_contact ON nba_drafts(contact_id, saved);
-CREATE INDEX IF NOT EXISTS idx_team_tasks_contact ON team_tasks(contact_id, status);
-
 """
 
 
@@ -744,6 +661,7 @@ MIGRATIONS = [
     ("team_tasks", "contact_id", "INTEGER"),
     ("campaigns", "origin_task_id", "TEXT"),
     ("webinars", "origin_task_id", "TEXT"),
+    ("team_tasks", "contact_id", "INTEGER REFERENCES contacts(id) ON DELETE SET NULL"),
 ]
 
 
@@ -810,8 +728,8 @@ def close_db(_exc=None):
 def init_db(app):
     """Create tables and seed demo data on first run."""
     from .billing import ensure_subscription
-    from .seed import (backfill_crm, backfill_inbox, backfill_knowledge, backfill_order_data, backfill_stage_history,
-                       backfill_webhook_tokens, backfill_workflows, seed_if_empty, backfill_inventory)
+    from . import inventory as inventory_store
+    from .seed import backfill_crm, backfill_inbox, backfill_knowledge, backfill_webhook_tokens, backfill_workflows, seed_if_empty
 
     path = Path(app.config["DATABASE_PATH"])
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -836,7 +754,7 @@ def init_db(app):
         )
         backfill_knowledge(db)
         backfill_crm(db)
-        backfill_order_data(db, app.config["SEED_DEMO_DATA"])
+        inventory_store.ensure(db, commit=False)
         ensure_subscription(db)
         backfill_workflows(db)
         backfill_webhook_tokens(db)

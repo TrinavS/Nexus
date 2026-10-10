@@ -46,11 +46,19 @@ def create_task(db, *, title, description="", priority="medium", due_at=None, as
     else:
         due_at = None
     assignee_id = resolve_assignee(db, assignee)
+    if contact_id not in (None, ""):
+        if isinstance(contact_id, bool) or not str(contact_id).isdigit():
+            raise ValueError("Choose a valid CRM contact.")
+        contact_id = int(contact_id)
+        if not db.execute("SELECT 1 FROM contacts WHERE id=?", (contact_id,)).fetchone():
+            raise ValueError("That CRM contact no longer exists.")
+    else:
+        contact_id = None
     now = now_iso()
     cur = db.execute(
-        "INSERT INTO team_tasks (title, description, status, priority, due_at, assignee_id, created_by, source, created_at, updated_at, contact_id) "
+        "INSERT INTO team_tasks (title, description, status, priority, due_at, assignee_id, contact_id, created_by, source, created_at, updated_at) "
         "VALUES (?,?, 'todo', ?,?,?,?,?,?,?,?)",
-        (title, description, priority, due_at, assignee_id, str(created_by)[:100], str(source)[:100], now, now, contact_id),
+        (title, description, priority, due_at, assignee_id, contact_id, str(created_by)[:100], str(source)[:100], now, now),
     )
     task_id = cur.lastrowid
     db.commit()

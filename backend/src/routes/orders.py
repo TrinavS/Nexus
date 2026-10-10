@@ -1,6 +1,6 @@
 from flask import Blueprint, abort, current_app, request
 
-from .. import audit, orders
+from .. import audit, inventory, orders
 from ..db import get_db
 
 orders_bp = Blueprint("orders", __name__, url_prefix="/api/orders")
@@ -19,11 +19,13 @@ def sync():
     before = db.execute("SELECT COUNT(*) FROM orders").fetchone()[0]
     try:
         out = orders.sync(db, request.get_json(silent=True) or {}, current_app.config["CURRENT_USER"])
+        inventory.reconcile_catalog_stock(db, current_app.config["CURRENT_USER"])
     except orders.OrdersError as e:
         abort(e.status, str(e))
     after = db.execute("SELECT COUNT(*) FROM orders").fetchone()[0]
     if after != before:
         audit.log(db, current_app.config["CURRENT_USER"], "Orders", "Orders changed", "Orders", "Success", f"{before} → {after} orders", "file", None, "data")
+    out["state"] = orders.read(db)
     return out
 
 
