@@ -893,8 +893,8 @@ def init_db(app):
 
     if app.config.get("DB_BACKEND") == "postgres":
         url, schema = app.config["DATABASE_URL"], app.config.get("DB_SCHEMA") or ""
-        if schema:
-            pg.make_schema(url, schema)           # tests: a private, throwaway schema per app
+        if schema.startswith("t_"):
+            pg.make_schema(url, schema)           # tests: a private, throwaway schema per app (the real one is created by supabase_setup)
         app.config["DATABASE_PATH"] = pg_target(url, schema)
     else:
         path = Path(app.config["DATABASE_PATH"])

@@ -26,6 +26,8 @@ class Config:
     DB_BACKEND = os.getenv("DB_BACKEND", "sqlite").strip().lower()
     DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
     DB_SCHEMA = os.getenv("DB_SCHEMA", "").strip()
+    # Reuse read-only API answers for a few seconds (see cache.py): "auto" = only with PostgreSQL, "1" always, "0" never.
+    RESPONSE_CACHE = {"1": True, "0": False}.get(os.getenv("RESPONSE_CACHE", "auto").strip(), "auto")
     DATABASE_PATH = os.getenv("DATABASE_PATH", str(ROOT_DIR / "backend" / "data" / "nexus.db"))
     CORS_ORIGINS = [o.strip() for o in os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",") if o.strip()]
 

@@ -10,6 +10,7 @@ from flask import abort, current_app
 from werkzeug.exceptions import HTTPException
 
 from . import audit
+from .dbutil import scalars
 from .timefmt import day_label, now_iso
 
 PLANS = {
@@ -322,18 +323,20 @@ def usage(db):
     s = sub(db)
     plan = effective_plan(db)
     limits = PLANS[plan]["limits"]
-    used = {
-        "tasks": (db.execute("SELECT COUNT(*) FROM tasks WHERE started_at >= ?", (s["period_start"],)).fetchone()[0]
-                  + db.execute("SELECT COUNT(*) FROM workflow_runs WHERE started_at >= ?", (s["period_start"],)).fetchone()[0]),
-        "workflows": db.execute("SELECT COUNT(*) FROM workflows").fetchone()[0],
-        "contacts": db.execute("SELECT COUNT(*) FROM contacts").fetchone()[0],
-        "emails": (db.execute("SELECT COUNT(*) FROM marketing_messages WHERE sent_at >= ?", (s["period_start"],)).fetchone()[0]
-                   + db.execute("SELECT COUNT(*) FROM webinar_emails WHERE sent_at >= ?", (s["period_start"],)).fetchone()[0]
-                   + db.execute("SELECT COUNT(*) FROM workflow_emails WHERE sent_at >= ?", (s["period_start"],)).fetchone()[0]
-                   + db.execute("SELECT COUNT(*) FROM conversation_messages m JOIN conversations c ON c.id = m.conversation_id "
-                                "WHERE m.direction = 'outbound' AND c.channel = 'email' AND m.created_at >= ?", (s["period_start"],)).fetchone()[0]),
-        "webinars": db.execute("SELECT COUNT(*) FROM webinars WHERE created_at >= ?", (s["period_start"],)).fetchone()[0],
-    }
+    p = (s["period_start"],)
+    tasks, runs, workflows, contacts, marketing, webinar_mail, workflow_mail, replies, webinars = scalars(db, [      # one round trip, not nine
+        ("SELECT COUNT(*) FROM tasks WHERE started_at >= ?", p),
+        ("SELECT COUNT(*) FROM workflow_runs WHERE started_at >= ?", p),
+        ("SELECT COUNT(*) FROM workflows", ()),
+        ("SELECT COUNT(*) FROM contacts", ()),
+        ("SELECT COUNT(*) FROM marketing_messages WHERE sent_at >= ?", p),
+        ("SELECT COUNT(*) FROM webinar_emails WHERE sent_at >= ?", p),
+        ("SELECT COUNT(*) FROM workflow_emails WHERE sent_at >= ?", p),
+        ("SELECT COUNT(*) FROM conversation_messages m JOIN conversations c ON c.id = m.conversation_id "
+         "WHERE m.direction = 'outbound' AND c.channel = 'email' AND m.created_at >= ?", p),
+        ("SELECT COUNT(*) FROM webinars WHERE created_at >= ?", p),
+    ])
+    used = {"tasks": tasks + runs, "workflows": workflows, "contacts": contacts, "emails": marketing + webinar_mail + workflow_mail + replies, "webinars": webinars}
     return {k: {"used": used[k], "limit": limits[k]} for k in used}
 
 

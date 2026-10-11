@@ -23,6 +23,8 @@ from .db import get_db
 from .timefmt import now_iso
 
 _jwks_cache = {"at": 0.0, "keys": None}
+_people = {}                 # token subject -> (expires, person): saves a database round trip on every request
+PEOPLE_TTL = 15
 _lock = threading.Lock()
 JWKS_TTL = 3600
 
@@ -208,12 +210,31 @@ def _dev_person(db, config):
     return base
 
 
+def forget_people():
+    with _lock:
+        _people.clear()
+
+
 def authenticate(config):
     """The signed-in person for this request, or AuthError."""
     header = request.headers.get("Authorization", "")
     if not header.lower().startswith("bearer "):
         raise AuthError("Sign in required.")
     claims = verify_token(header[7:].strip(), config)
+    remember = bool(config.get("RESPONSE_CACHE"))          # only worth it (and only safe to assume) when the database is far away
+    if remember:
+        with _lock:
+            known = _people.get(claims["sub"])
+        if known and known[0] > time.time():
+            return known[1]
+    person = _lookup_person(claims, config)
+    if remember:
+        with _lock:
+            _people[claims["sub"]] = (time.time() + PEOPLE_TTL, person)
+    return person
+
+
+def _lookup_person(claims, config):
     if claims.get("iss") == DEMO_ISSUER:                  # a demo session maps to exactly its own account: no email matching, no sign-up
         account = demo_account(str(claims["sub"]).removeprefix("demo:"))
         row = get_db().execute("SELECT * FROM team_members WHERE auth_user_id = ?", (claims["sub"],)).fetchone() if account else None

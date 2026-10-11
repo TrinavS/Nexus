@@ -18,7 +18,8 @@ CFG = {"OLLAMA_HOST": "http://127.0.0.1:9", "OLLAMA_TIMEOUT": 1, "OLLAMA_WARMUP"
 class Pool(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
-        self.app = create_app({"DATABASE_PATH": os.path.join(self.dir.name, "p.db"), **CFG})
+        self.path = os.path.join(self.dir.name, "p.db")
+        self.app = create_app({"DATABASE_PATH": self.path, **CFG})
         self.c = self.app.test_client()
 
     def tearDown(self):
@@ -29,7 +30,7 @@ class Pool(unittest.TestCase):
             k.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()")
 
     def available(self):
-        return pg._pool(URL).in_use()
+        return pg._pool(URL, pg.schema_for(self.path)).in_use()
 
     def test_requests_recover_after_the_server_drops_every_connection(self):
         self.assertEqual(self.c.get("/api/crm/summary").status_code, 200)

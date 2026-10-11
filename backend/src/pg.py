@@ -239,8 +239,19 @@ class PgConnection:
     row_factory = None   # accepted and ignored: rows are always `Row`
 
     def __init__(self, raw, schema=None, release=None, pool=None):
-        self._raw, self._tx, self._release, self._id_tables, self._pool = raw, False, release, None, pool
+        self._raw, self._tx, self._release, self._pool = raw, False, release, pool
         self.schema = schema
+
+    def clone(self, timeout=4):
+        """A second connection from the same pool, so independent queries can run side by side (each waits on the network separately).
+        Raises PoolTimeout quickly if none is free: the caller then does the work on this connection instead of waiting."""
+        raw = self._pool.getconn(timeout)
+        try:
+            self._pool.use_schema(raw, self.schema)
+        except Exception:
+            self._pool.putconn(raw)
+            raise
+        return PgConnection(raw, self.schema, release=self._pool.putconn, pool=self._pool)
 
     def _revive(self):
         """The server dropped this connection between requests. Replace it in place (this object keeps its pool slot)."""
@@ -248,9 +259,7 @@ class PgConnection:
             self._raw.close()
         except Exception:
             pass
-        raw = self._pool._open()
-        raw.execute(f'SET search_path TO "{self.schema or "public"}"')
-        self._raw, self._id_tables = raw, None
+        self._raw = self._pool.use_schema(self._pool._open(), self.schema)
 
     # -- transaction state ---------------------------------------------------------------------
     @property
@@ -286,10 +295,14 @@ class PgConnection:
 
     # -- running statements -------------------------------------------------------------------
     def _tables_with_id(self):
-        if self._id_tables is None:
+        """Tables that have an `id` column (so an INSERT can return it). Looked up once per pool, not once per request."""
+        holder = self._pool if self._pool is not None else self
+        cached = getattr(holder, "_id_tables", None)
+        if cached is None:
             cur = self._raw.execute("SELECT table_name FROM information_schema.columns WHERE column_name = 'id' AND table_schema = current_schema()")
-            self._id_tables = {r[0] for r in cur.fetchall()}
-        return self._id_tables
+            cached = {r[0] for r in cur.fetchall()}
+            holder._id_tables = cached
+        return cached
 
     def _pragma(self, sql):
         m = re.match(r"\s*PRAGMA\s+table_info\((\w+)\)", sql, re.I)
@@ -325,7 +338,7 @@ class PgConnection:
             return Cursor(None, rows=[])           # the audit triggers are installed with the schema
         if re.match(r"(CREATE|ALTER|DROP)\b", stripped, re.I):
             sql = re.sub(r"\bREAL\b", "DOUBLE PRECISION", sql)
-            self._id_tables = None
+            self._forget_tables()
         params = tuple(params) if params is not None else ()
         pg_sql = translate(stripped, with_params=bool(params))
         lastrowid_table = None
@@ -371,10 +384,13 @@ class PgConnection:
             raise
         return Cursor(cur)
 
+    def _forget_tables(self):
+        (self._pool if self._pool is not None else self)._id_tables = None
+
     def executescript(self, script):
         self.commit()
         self._raw.execute(translate_schema(script))
-        self._id_tables = None
+        self._forget_tables()
 
 
 # --- opening connections ---------------------------------------------------------------------------
@@ -392,12 +408,31 @@ class Pool:
     seconds so they rarely get dropped from the far side at all.
     """
 
-    def __init__(self, url, max_size=5, timeout=25, max_idle=30, recheck_after=5):
-        self.url, self.timeout, self.max_idle, self.recheck_after = url, timeout, max_idle, recheck_after
+    def __init__(self, url, schema=None, max_size=5, timeout=25, max_idle=45, recheck_after=20):
+        self.url, self.schema, self.timeout, self.max_idle, self.recheck_after = url, schema, timeout, max_idle, recheck_after
+        # Test apps each use a private schema; giving each its own pool would open hundreds of connections. They share one pool and
+        # point a connection at their schema when they take it (production has a single schema, set once when the connection opens).
+        self.shared = bool(schema) and schema.startswith("t_")
         self._slots = threading.BoundedSemaphore(max_size)
         self._idle = []                       # (connection, time it was returned), most recent last
         self._mutex = threading.Lock()
         self.max_size = max_size
+        threading.Thread(target=self._reap, daemon=True, name="pg-idle-reaper").start()
+
+    def _reap(self):
+        """Close connections nobody has used for `max_idle` seconds. Without this a quiet process (the dev server's reloader parent,
+        a script that finished its work) keeps its connections open for ever, and Supabase only allows 15 clients in total."""
+        while True:
+            time.sleep(10)
+            cutoff = time.time() - self.max_idle
+            with self._mutex:
+                stale = [e for e in self._idle if e[1] < cutoff]
+                self._idle = [e for e in self._idle if e[1] >= cutoff]
+            for conn, _ in stale:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
 
     def _open(self):
         """A new connection. Supabase's pooler allows only a handful of clients in total (15 on the free plan, shared by everything
@@ -406,15 +441,26 @@ class Pool:
         delay = 0.2
         while True:
             try:
-                return psycopg.connect(self.url, autocommit=True, prepare_threshold=None, connect_timeout=15)
+                # The schema goes in as a startup option, so it holds for every statement even behind a transaction-mode pooler
+                # (which hands each transaction to whichever server connection is free and forgets SET). Only the Nexus schema, so
+                # a missing table fails loudly instead of resolving to a same-named one elsewhere.
+                return psycopg.connect(self.url, autocommit=True, prepare_threshold=None, connect_timeout=15,
+                                       options=f"-c search_path={'public' if self.shared else (self.schema or 'public')}")
             except psycopg.OperationalError as e:
                 if "max clients" not in str(e) and "too many" not in str(e).lower() or time.time() > deadline:
                     raise
                 time.sleep(delay)
                 delay = min(delay * 1.6, 1.5)
 
-    def getconn(self):
-        if not self._slots.acquire(timeout=self.timeout):
+    def use_schema(self, conn, schema):
+        """Shared (test) pools only: make sure this connection looks at `schema`."""
+        if self.shared and getattr(conn, "_nexus_schema", None) != schema:
+            conn.execute(f'SET search_path TO "{schema}"')
+            conn._nexus_schema = schema
+        return conn
+
+    def getconn(self, timeout=None):
+        if not self._slots.acquire(timeout=self.timeout if timeout is None else timeout):
             raise PoolTimeout(f"couldn't get a database connection after {self.timeout} seconds (all {self.max_size} are busy)")
         try:
             while True:
@@ -474,30 +520,32 @@ _pools = {}
 _lock = threading.Lock()
 
 
-def _pool(url):
+def pooler_url(url):
+    """Supabase's session pooler (port 5432) allows only 15 clients in total, shared by everyone using the project. Its transaction
+    pooler (port 6543) allows hundreds, and Nexus works through it: statements outside a transaction are independent, a transaction
+    stays on one server connection, and nothing here depends on session state. Switched automatically unless DB_TRANSACTION_POOLER=0."""
+    if os.environ.get("DB_TRANSACTION_POOLER", "1") == "1" and "pooler.supabase.com:5432" in url:
+        return url.replace("pooler.supabase.com:5432", "pooler.supabase.com:6543")
+    return url
+
+
+def _pool(url, schema=None):
+    url = pooler_url(url)
     with _lock:
-        if url not in _pools:
-            _pools[url] = Pool(url, max_size=int(os.environ.get("DB_POOL_SIZE", "5")))
-        return _pools[url]
+        key = (url, "t_*" if schema and schema.startswith("t_") else schema)
+        if key not in _pools:
+            _pools[key] = Pool(url, key[1], max_size=int(os.environ.get("DB_POOL_SIZE", "8")))
+        return _pools[key]
 
 
 def connect(url, schema=None):
-    """A connection from the pool. `schema` (tests) points it at a private schema; production uses the default (`public`)."""
-    pool = _pool(url)
+    """A connection from the pool for this schema (`schema` is a test's private one; production uses `public`)."""
+    pool = _pool(url, schema)
     raw = pool.getconn()
-    search = f'SET search_path TO "{schema or "public"}"'     # only the Nexus schema: a missing table must fail, never resolve elsewhere
     try:
-        try:
-            raw.execute(search)
-        except (psycopg.OperationalError, psycopg.InterfaceError):      # dropped by the server while it sat idle: replace it once
-            try:
-                raw.close()
-            except Exception:
-                pass
-            raw = pool._open()
-            raw.execute(search)
+        pool.use_schema(raw, schema)
     except Exception:
-        pool.putconn(raw)          # always hand it back (a broken one is discarded), or the pool slowly runs dry
+        pool.putconn(raw)
         raise
     return PgConnection(raw, schema, release=pool.putconn, pool=pool)
 

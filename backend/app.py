@@ -8,6 +8,7 @@ from werkzeug.exceptions import HTTPException
 from .src.ai import llm
 from .src.config import Config
 from .src.auth import init_auth
+from .src.cache import init_cache
 from .src.db import init_db
 from .src.routes.agents import agents_bp
 from .src.routes.ai_routes import ai_bp
@@ -57,10 +58,13 @@ def create_app(config=None):
     if config:
         app.config.update(config)
     _choose_database(app, config)
+    if app.config.get("RESPONSE_CACHE") in ("auto", None):
+        app.config["RESPONSE_CACHE"] = app.config.get("DB_BACKEND") == "postgres"     # worth it only when the database is far away
 
     CORS(app, resources={r"/api/*": {"origins": app.config["CORS_ORIGINS"]}})
     init_db(app)
     init_auth(app)
+    init_cache(app)
     llm.configure(app.config)
     if app.config["OLLAMA_WARMUP"]:
         threading.Thread(target=llm.warm_up, daemon=True, name="ollama-warmup").start()

@@ -5,6 +5,7 @@ from ..auth import user_name
 
 from .. import audit, billing, crm, events, inbox, marketing, orders as order_store
 from ..db import get_db
+from ..dbutil import scalars
 from ..timefmt import ago, day_label, now_iso
 
 crm_bp = Blueprint("crm", __name__, url_prefix="/api/crm")
@@ -74,14 +75,19 @@ def summary():
     by_stage = {s: 0 for s in crm.STAGES}
     by_stage.update({r["stage"]: r["n"] for r in db.execute("SELECT stage, COUNT(*) AS n FROM contacts GROUP BY stage")})
     marks = ",".join("?" * len(crm.PIPELINE))
-    one = lambda sql, *a: db.execute(sql, a).fetchone()[0]  # noqa: E731
+    active, added, pipeline, samples = scalars(db, [                       # one round trip for the four counts
+        ("SELECT COUNT(*) FROM contacts WHERE active_conversation = 1", ()),
+        ("SELECT COUNT(*) FROM contacts WHERE created_at >= ?", (week,)),
+        (f"SELECT COALESCE(SUM(annual_price), 0) FROM contacts WHERE stage IN ({marks})", tuple(crm.PIPELINE)),
+        ("SELECT COUNT(*) FROM contacts WHERE is_sample = 1", ()),
+    ])
     return {
         "total": sum(by_stage.values()),
         "byStage": by_stage,
-        "activeConversations": one("SELECT COUNT(*) FROM contacts WHERE active_conversation = 1"),
-        "addedThisWeek": one("SELECT COUNT(*) FROM contacts WHERE created_at >= ?", week),
-        "pipelineValue": one(f"SELECT COALESCE(SUM(annual_price), 0) FROM contacts WHERE stage IN ({marks})", *crm.PIPELINE),
-        "samples": one("SELECT COUNT(*) FROM contacts WHERE is_sample = 1"),
+        "activeConversations": active,
+        "addedThisWeek": added,
+        "pipelineValue": pipeline,
+        "samples": samples,
     }
 
 

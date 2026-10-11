@@ -3,6 +3,7 @@ from datetime import datetime
 
 from flask import Blueprint, abort, current_app, request
 from ..auth import current as current_user, user_name
+from ..dbutil import scalars
 
 from .. import audit, settings as ws
 from ..db import get_db
@@ -108,19 +109,26 @@ def delete_knowledge(source_id):
 def dashboard_stats():
     """Everything here is counted from real rows; nothing is a stored or invented number."""
     db = get_db()
-    one = lambda sql, *a: db.execute(sql, a).fetchone()[0]  # noqa: E731
     month_start = datetime.now().replace(day=1, hour=0, minute=0, second=0, microsecond=0).isoformat(timespec="seconds")
-    completed = one("SELECT COUNT(*) FROM tasks WHERE status = 'Completed' AND started_at >= ?", month_start)
+    completed, total_agents, total_tasks, open_tasks, pending, team_pending, unread = scalars(db, [   # one round trip, not seven
+        ("SELECT COUNT(*) FROM tasks WHERE status = 'Completed' AND started_at >= ?", (month_start,)),
+        ("SELECT COUNT(*) FROM agents", ()),
+        ("SELECT COUNT(*) FROM tasks", ()),
+        (f"SELECT COUNT(*) FROM tasks WHERE status IN {RUNNING}", ()),
+        ("SELECT COUNT(*) FROM approvals WHERE status = 'pending'", ()),
+        ("SELECT COUNT(*) FROM team_task_approvals WHERE status = 'pending'", ()),
+        ("SELECT COUNT(*) FROM conversations WHERE unread > 0 AND status != 'resolved'", ()),
+    ])
     minutes = ws.get_all(db)["minutes_saved_per_task"]
     return {
         "activeAgents": len(active_agent_ids(db)),
-        "totalAgents": one("SELECT COUNT(*) FROM agents"),
+        "totalAgents": total_agents,
         "tasksCompleted": completed,
-        "totalTasks": one("SELECT COUNT(*) FROM tasks"),
-        "openTasks": one(f"SELECT COUNT(*) FROM tasks WHERE status IN {RUNNING}"),
-        "pendingApprovals": one("SELECT COUNT(*) FROM approvals WHERE status = 'pending'"),
-        "pendingTeamApprovals": one("SELECT COUNT(*) FROM team_task_approvals WHERE status = 'pending'"),
-        "unreadConversations": one("SELECT COUNT(*) FROM conversations WHERE unread > 0 AND status != 'resolved'"),
+        "totalTasks": total_tasks,
+        "openTasks": open_tasks,
+        "pendingApprovals": pending,
+        "pendingTeamApprovals": team_pending,
+        "unreadConversations": unread,
         "timeSavedMinutes": completed * minutes,
         "minutesPerTask": minutes,
     }

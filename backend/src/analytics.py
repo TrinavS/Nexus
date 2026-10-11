@@ -49,12 +49,20 @@ class Window:
 
     def both(self, sql_template, *extra):
         """Run a query with {lo} and {hi} bounds for this period and the one before; returns (current, previous)."""
-        cur = self.one(sql_template.format(lo="?", hi="?"), *extra, self.start, self.end)
-        prev = self.one(sql_template.format(lo="?", hi="?"), *extra, self.prev_start, self.start)
-        return cur, prev
+        # Both periods in ONE statement (two scalar subqueries): over a remote database each query is a network round trip.
+        q = sql_template.format(lo="?", hi="?")
+        row = self.db.execute(f"SELECT ({q}), ({q})", (*extra, self.start, self.end, *extra, self.prev_start, self.start)).fetchone()
+        return row[0] or 0, row[1] or 0
 
     def day_list(self):
         return [self.today - timedelta(days=i) for i in range(self.days - 1, -1, -1)]
+
+    def series_sum(self, table, column, value, where="", args=()):
+        """Like series(), but adds up `value` for each day instead of counting rows (one query, not one per day)."""
+        sums = {r["d"]: r["n"] for r in self.db.execute(
+            f"SELECT substr({column}, 1, 10) AS d, COALESCE(SUM({value}), 0) AS n FROM {table} WHERE {column} >= ? AND {column} <= ? {where} GROUP BY d",
+            (self.start, self.end, *args))}
+        return [{"date": d.isoformat(), "label": f"{d.strftime('%b')} {d.day}", "value": sums.get(d.isoformat(), 0)} for d in self.day_list()]
 
     def series(self, table, column, where="", args=()):
         """One count per day over the period, zero-filled."""
@@ -146,8 +154,7 @@ def subscription(w):
         "paid": _delta(paid, paid_prev), "failedPayments": _delta(failed, failed_prev),
         "issued": _delta(issued, issued_prev), "invoicesIssued": _delta(n_issued, n_issued_prev), "refunded": _delta(refunded, refunded_prev),
         "usage": [{"key": k, "used": v["used"], "limit": v["limit"], "pct": _pct(v["used"], v["limit"]) if v["limit"] else None} for k, v in usage.items()],
-        "issuedSeries": [{"date": d.isoformat(), "label": f"{d.strftime('%b')} {d.day}", "value": round(sum(r["amount_cents"] for r in db.execute(
-            "SELECT amount_cents FROM customer_invoices WHERE status = 'issued' AND substr(created_at, 1, 10) = ?", (d.isoformat(),))) / 100)} for d in w.day_list()],
+        "issuedSeries": [{**p, "value": round(p["value"] / 100)} for p in w.series_sum("customer_invoices", "created_at", "amount_cents", "AND status = 'issued'")],
     }
 
 
@@ -317,10 +324,32 @@ def insights(r):
     return out[:7]
 
 
+SECTIONS = (("leads", leads), ("subscription", subscription), ("campaigns", campaigns), ("workflows", workflows),
+            ("inbox", inbox), ("webinars", webinars), ("orders", orders))
+
+
 def report(db, days):
     w = Window(db, days)
-    out = {"days": days, "generatedAt": w.end, "from": day_label(w.start).split(",")[0], "to": "today",
-           "leads": leads(w), "subscription": subscription(w), "campaigns": campaigns(w), "workflows": workflows(w), "inbox": inbox(w), "webinars": webinars(w), "orders": orders(w)}
+    out = {"days": days, "generatedAt": w.end, "from": day_label(w.start).split(",")[0], "to": "today"}
+    if hasattr(db, "clone"):
+        # A remote database: the sections are independent, so ask for them side by side and wait for the slowest, not the sum.
+        from concurrent.futures import ThreadPoolExecutor
+
+        def run(item):
+            name, fn = item
+            try:
+                conn = db.clone()
+            except Exception:                      # no spare connection right now: the caller runs this one itself
+                return name, None
+            try:
+                return name, fn(Window(conn, days))
+            finally:
+                conn.close()
+        with ThreadPoolExecutor(max_workers=3) as pool:     # the request itself holds one connection; leave the rest for other requests
+            done = dict(pool.map(run, SECTIONS))
+        out.update({name: (value if value is not None else dict(SECTIONS)[name](w)) for name, value in done.items()})
+    else:
+        out.update({name: fn(w) for name, fn in SECTIONS})
     out["insights"] = insights(out)
     return out
 
