@@ -76,9 +76,10 @@ def locked(conv):
     return set(json.loads(conv["locked_json"] or "[]"))
 
 
-def _add_message(db, conv_id, direction, author, body, ai_drafted=0):
-    cur = db.execute("INSERT INTO conversation_messages (conversation_id, direction, author, body, ai_drafted, created_at) VALUES (?,?,?,?,?,?)",
-                     (conv_id, direction, author, body, ai_drafted, now_iso()))
+def _add_message(db, conv_id, direction, author, body, ai_drafted=0, evidence=None):
+    from .ai.evidence import encode
+    cur = db.execute("INSERT INTO conversation_messages (conversation_id, direction, author, body, ai_drafted, created_at, evidence_json) VALUES (?,?,?,?,?,?,?)",
+                     (conv_id, direction, author, body, ai_drafted, now_iso(), encode(evidence or [])))
     return cur.lastrowid
 
 
@@ -254,8 +255,6 @@ def receive(db, channel, handle, name, body, subject="", email="", phone="", com
         "conversation_id": conv["id"], "channel": conv["channel"], "customer_name": conv["customer_name"], "handle": conv["handle"], "subject": conv["subject"],
         "message": body, "intent": conv["intent"], "priority": conv["priority"], "sentiment": conv["sentiment"], "contact_id": conv["contact_id"] or "",
         "company": contact["company"] if contact else "", "new_conversation": "yes" if created else "no", "assignee": conv["assignee"]})
-    if app is not None and app.config.get("INBOX_AI_AUTO"):
-        refine_async(app, conv["id"])
     return conv["id"], created, how
 
 
@@ -272,19 +271,27 @@ def triage_now(db, conv_id, use_llm=True, force=False):
             sets[col] = value
     if force:
         sets["locked_json"] = "[]"
-    if not use_llm and conv["analysed_by"] not in ("", "built-in rules"):
-        sets.pop("summary"), sets.pop("analysed_by")      # a rules pass never replaces a model-written summary
+    from .ai.evidence import display_fields, encode
+    evidence = [display_fields("inbox_conversation", conv["id"], f"{conv['customer_name']} · {CHANNELS[conv['channel']]}",
+                               {"subject": conv["subject"], "intent": result["intent"], "priority": result["priority"]})]
+    last = db.execute("SELECT id, body FROM conversation_messages WHERE conversation_id = ? AND direction = 'inbound' ORDER BY id DESC LIMIT 1", (conv_id,)).fetchone()
+    if last:
+        evidence.append({"sourceType": "inbox_message", "sourceId": str(last["id"]), "sourceName": f"Latest message from {conv['customer_name']}", "excerpt": last["body"][:1200]})
+    contact = contact_of(db, conv)
+    if contact:
+        evidence.append(display_fields("crm_contact", contact["id"], f"{contact['name']} · {contact['company']}", {"stage": contact["stage"], "company": contact["company"]}))
+    sets["evidence_json"] = encode(evidence)
     db.execute(f"UPDATE conversations SET {', '.join(f'{k} = ?' for k in sets)} WHERE id = ?", [*sets.values(), conv_id])
     db.commit()
 
 
 def refine_async(app, conv_id):
-    """Let the model improve the triage without making the sender (or the webhook) wait."""
+    """Compatibility hook; triage now uses deterministic workspace rules only."""
     def run():
         db = connect(app.config["DATABASE_PATH"])
         try:
             with app.app_context():
-                triage_now(db, conv_id, use_llm=True)
+                triage_now(db, conv_id, use_llm=False)
         except Exception:   # a failed refinement leaves the rule-based triage in place
             pass
         finally:
@@ -294,7 +301,7 @@ def refine_async(app, conv_id):
 
 # --- acting on a conversation -----------------------------------------------------------------
 
-def reply(db, conv, body, user, ai_drafted=False):
+def reply(db, conv, body, user, ai_drafted=False, evidence=None):
     body = _clean_text(body, "body", True, "The reply")
     if conv["status"] == "resolved":
         raise InboxError("This conversation is resolved. Reopen it to reply.", 409)
@@ -309,7 +316,7 @@ def reply(db, conv, body, user, ai_drafted=False):
             raise InboxError(str(exc), 503) from None
         delivery = "accepted by SMTP"
     now = now_iso()
-    _add_message(db, conv["id"], "outbound", user, body, 1 if ai_drafted else 0)
+    _add_message(db, conv["id"], "outbound", user, body, 1 if ai_drafted else 0, evidence if ai_drafted else None)
     db.execute("UPDATE conversations SET status = 'pending', unread = 0, last_message_at = ?, updated_at = ?, "
                "first_response_at = COALESCE(first_response_at, ?), assignee = CASE WHEN assignee = '' THEN ? ELSE assignee END WHERE id = ?",
                (now, now, now, user, conv["id"]))
@@ -318,7 +325,7 @@ def reply(db, conv, body, user, ai_drafted=False):
         crm.touch_contacted(db, conv["contact_id"])
         crm.log_activity(db, conv["contact_id"], "email", f"Replied on {CHANNELS[conv['channel']]}: “{inbox_ai._snippet(body, 100)}”", author=user)
     audit.log(db, user, "Inbox", "Reply sent", f"{conv['customer_name']} · {CHANNELS[conv['channel']]}", "Success",
-              ("AI-drafted, edited and sent by a person" if ai_drafted else "Written by a person") + f" · {delivery}", "mail", None, "action")
+              ("AI-assisted draft reviewed and sent by a person" if ai_drafted else "Written by a person") + f" · {delivery}", "mail", None, "action")
 
 
 def add_note(db, conv, body, user):
@@ -401,6 +408,7 @@ def _contact_brief(c):
 
 
 def serialize(db, c):
+    from .ai.evidence import decode
     contact = contact_of(db, c)
     return {
         "id": c["id"], "channel": c["channel"], "channelLabel": CHANNELS[c["channel"]], "handle": c["handle"], "subject": c["subject"],
@@ -409,6 +417,7 @@ def serialize(db, c):
         "unread": c["unread"], "preview": _preview(db, c["id"]), "lastActivity": ago(c["last_message_at"]), "lastMessageAt": c["last_message_at"],
         "contact": _contact_brief(contact) if contact else None,
         "lockedFields": sorted(locked(c)),
+        "evidence": decode(c["evidence_json"]) if "evidence_json" in c.keys() else [],
     }
 
 
@@ -416,8 +425,9 @@ def detail(db, conv):
     contact = contact_of(db, conv)
     out = serialize(db, conv)
     out["created"] = day_label(conv["created_at"])
+    from .ai.evidence import decode
     out["messages"] = [{"id": m["id"], "direction": m["direction"], "author": m["author"], "body": m["body"], "aiDrafted": bool(m["ai_drafted"]),
-                        "when": day_label(m["created_at"]), "ago": ago(m["created_at"])} for m in messages_of(db, conv["id"])]
+                        "evidence": decode(m["evidence_json"]), "when": day_label(m["created_at"]), "ago": ago(m["created_at"])} for m in messages_of(db, conv["id"])]
     out["firstResponseMinutes"] = _minutes(conv["created_at"], conv["first_response_at"])
     history, timeline = [], []
     if contact:

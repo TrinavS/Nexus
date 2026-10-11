@@ -10,9 +10,10 @@ import { useStartTask } from '../hooks/useStartTask'
 import { api } from '../api'
 import { useToast } from '../context/toast'
 import Rich from '../utils/rich'
+import EvidenceList from '../components/ui/EvidenceList'
 
 // The task is done changing by itself once it finishes or waits for a person.
-const SETTLED = ['Completed', 'Failed', 'Awaiting approval', 'Rejected']
+const SETTLED = ['Completed', 'Failed', 'Awaiting approval', 'Awaiting input', 'Rejected']
 const agentIcons = {
   'Sales Agent': 'users',
   'Finance Agent': 'dollar',
@@ -59,6 +60,7 @@ function Timeline({ steps, awaiting }) {
             <div className="step-text">
               <div className="step-name">{s.name}{s.attempt > 1 ? <span className="trace-attempt">Attempt {s.attempt}</span> : null}</div>
               <div className="step-detail">{s.detail}</div>
+              <EvidenceList items={s.evidence} />
               {awaiting && s.state === 'live' ? <div className="step-state">Needs your review</div> : null}
             </div>
             <span className="step-time">{s.state === 'skipped' ? 'Skipped' : s.state === 'failed' ? 'Failed' : s.time}</span>
@@ -81,6 +83,15 @@ export default function CommandCenter() {
   const [recoveryBusy, setRecoveryBusy] = useState(false)
 
   async function send() {
+    if (!followUp.trim()) return
+    if (task?.status === 'Awaiting input') {
+      try {
+        await api(`/api/tasks/${task.id}/reply`, { method: 'POST', body: JSON.stringify({ text: followUp.trim() }) })
+        setFollowUp('')
+        window.dispatchEvent(new Event('nexus:changed'))
+      } catch (e) { toast(e.message) }
+      return
+    }
     if (await startTask(followUp)) setFollowUp('')
   }
 
@@ -155,7 +166,7 @@ export default function CommandCenter() {
             ) : null}
             {task?.messages.map((m, i) => (
               <Message key={i} user={m.role === 'user'} time={m.time} initials={me.initials}>
-                <Rich text={m.content} />
+                <><Rich text={m.content} /><EvidenceList items={m.evidence} /></>
               </Message>
             ))}
             {taskId && !task && !error ? <div style={{ color: '#9097a5', fontSize: 11 }}>Loading…</div> : null}
@@ -173,7 +184,7 @@ export default function CommandCenter() {
                     send()
                   }
                 }}
-                placeholder={task ? 'Give Nexus another task…' : 'Describe the task you want done…'}
+                placeholder={task?.status === 'Awaiting input' ? 'Answer Nexus’s clarification…' : task ? 'Give Nexus another task…' : 'Describe the task you want done…'}
               />
               <div className="composer-bottom">
                 <span>Enter to send · Shift + Enter for a new line</span>
@@ -229,6 +240,7 @@ export default function CommandCenter() {
                   </button>
                 </div>
               ) : null}
+              {task.status === 'Awaiting input' ? <div className="summary-box"><strong>Clarification needed</strong><p>Answer in the composer to continue this same task. No business changes have been made yet.</p></div> : null}
               <div style={{ display: 'flex', gap: 14, marginTop: 12 }}>
                 <button className="link-btn" style={{ paddingLeft: 0 }} onClick={() => navigate('/activity?task=' + task.id)}>
                   View audit trail <Icon name="arrow" size={10} />

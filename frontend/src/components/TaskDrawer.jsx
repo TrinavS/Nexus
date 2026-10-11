@@ -6,8 +6,9 @@ import { useApi } from '../hooks/useApi'
 import { useStartTask } from '../hooks/useStartTask'
 import { api } from '../api'
 import { useToast } from '../context/toast'
+import EvidenceList from './ui/EvidenceList'
 
-const SETTLED = ['Completed', 'Failed', 'Awaiting approval', 'Rejected']
+const SETTLED = ['Completed', 'Failed', 'Awaiting approval', 'Awaiting input', 'Rejected']
 
 export default function TaskDrawer({ task: ref, open, onClose }) {
   const navigate = useNavigate()
@@ -107,6 +108,7 @@ export default function TaskDrawer({ task: ref, open, onClose }) {
               <div>
                 <div className="event-title">{s.name}{s.attempt > 1 ? <span className="trace-attempt">Attempt {s.attempt}</span> : null}</div>
                 {s.detail ? <div className="trace-detail">{s.detail}</div> : null}
+                <EvidenceList items={s.evidence} />
                 <div className="event-time">{s.state === 'live' ? `Running since ${s.startedAt || s.time}` : s.state === 'pending' ? 'Queued' : s.state === 'skipped' ? 'Skipped' : s.finishedAt || s.time}</div>
               </div>
             </div>
@@ -120,6 +122,7 @@ export default function TaskDrawer({ task: ref, open, onClose }) {
             </div>
           </div>
         ) : null}
+        {task.messages.filter((m) => m.evidence?.length).length ? <div className="drawer-section"><h3>Evidence used</h3>{task.messages.filter((m) => m.evidence?.length).map((m, i) => <EvidenceList key={i} items={m.evidence} />)}</div> : null}
         {task.status === 'Failed' ? <div className="trace-recovery"><strong>Recovery</strong><p>{task.retryAvailable ? 'This failed step is safe to retry. Earlier completed steps will not run again.' : 'This step may have changed business data. Review the trace before deciding what to do next.'}</p></div> : null}
         <div className="drawer-task-actions">
           <button className="btn" onClick={onClose}>
@@ -130,6 +133,7 @@ export default function TaskDrawer({ task: ref, open, onClose }) {
               Review approval
             </button>
           ) : null}
+          {task.status === 'Awaiting input' ? <button className="btn primary" onClick={() => navigate('/command?task=' + task.id)}>Provide clarification</button> : null}
           <button className="btn" onClick={() => navigate('/command?task=' + task.id)}>
             Open in Command Center
           </button>

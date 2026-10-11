@@ -8,6 +8,7 @@ from .. import billing, events as event_catalog
 from ..automation import ai_builder, catalog, definition, engine as automation
 from ..automation import templates as automation_templates
 from ..db import get_db
+from ..ai.evidence import decode as decode_evidence, display_fields, encode as encode_evidence
 from ..timefmt import day_label, now_iso
 from ..workflows.engine import WorkflowError, start_run, validate_nodes
 from ..workflows.templates import TEMPLATES, template_nodes
@@ -35,6 +36,7 @@ def _serialize(r, with_nodes=True):
     out = {
         "id": r["id"], "name": r["name"], "description": r["description"], "status": r["status"], "kind": "automation" if _is_automation(r) else "inquiry",
         "agent": r["agent"], "updatedBy": r["updated_by"], "updated": day_label(r["updated_at"]),
+        "evidence": decode_evidence(r["evidence_json"]),
     }
     if with_nodes:
         body = json.loads(r["nodes_json"])
@@ -132,6 +134,12 @@ def create_workflow():
         name = _name(body.get("name"), "New automation")
         billing.enforce(db, "workflows")
         wid = _insert(db, name, str(body.get("description") or "").strip()[:300], d)
+        prompt = str(body.get("sourcePrompt") or "").strip()[:1500]
+        if prompt:
+            evidence = [display_fields("automation_catalog", "v1", "Approved automation catalog", {"actions": len(catalog.ACTIONS), "events": len(event_catalog.CATALOG)}),
+                        {"sourceType": "user_instruction", "sourceId": wid, "sourceName": "Automation request", "excerpt": prompt}]
+            db.execute("UPDATE workflows SET evidence_json = ? WHERE id = ?", (encode_evidence(evidence), wid))
+            db.commit()
         automation.sync_triggers(db, wid)
         return _serialize(_get(wid)), 201
     if template in automation_templates.TEMPLATES:
@@ -303,10 +311,13 @@ def get_catalog():
 def ai_draft():
     """Describe an automation in words; get a draft to review. Nothing is created or activated."""
     try:
-        out = ai_builder.draft(str((request.get_json(silent=True) or {}).get("prompt") or ""))
+        prompt = str((request.get_json(silent=True) or {}).get("prompt") or "")
+        out = ai_builder.draft(prompt)
     except definition.DefinitionError as e:
         abort(400, str(e))
     out["triggerLabel"] = definition.describe_trigger(out["definition"]["trigger"])
+    out["evidence"] = [display_fields("automation_catalog", "v1", "Approved automation catalog", {"actions": len(catalog.ACTIONS), "events": len(event_catalog.CATALOG)}),
+                       {"sourceType": "user_instruction", "sourceId": "draft-request", "sourceName": "Automation request", "excerpt": prompt.strip()[:1200]}]
     return out
 
 

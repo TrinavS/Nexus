@@ -5,6 +5,7 @@ from flask import Blueprint, abort, current_app, request
 from .. import billing, crm, marketing
 from ..db import get_db
 from ..timefmt import ago, day_label
+from ..ai.evidence import decode as decode_evidence
 
 marketing_bp = Blueprint("marketing", __name__, url_prefix="/api/marketing")
 
@@ -38,6 +39,7 @@ def _serialize(row, db, detail=False):
         "reviewNote": row["review_note"], "approvalId": row["approval_id"], "createdBy": row["created_by"],
         "created": day_label(row["created_at"]), "launched": day_label(row["launched_at"]) if row["launched_at"] else None,
         "recipients": len(snapshot) if snapshot is not None else None, "stats": marketing.stats(db, row["id"]),
+        "evidence": decode_evidence(row["evidence_json"]),
     }
     if detail:
         eligible, left_out = marketing.audience(db, aud)
@@ -195,7 +197,8 @@ def ai_draft():
     if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= marketing.MAX_STEPS:
         abort(400, f"Choose 1 to {marketing.MAX_STEPS} emails.")
     steps, by = marketing.draft_steps(get_db(), goal, n)
-    return {"steps": steps, "draftedBy": by}
+    from ..ai.evidence import display_fields
+    return {"steps": steps, "draftedBy": by, "evidence": [display_fields("campaign_brief", "draft-request", "Campaign brief", {"goal": goal})]}
 
 
 @marketing_bp.post("/preview")

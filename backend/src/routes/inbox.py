@@ -1,10 +1,12 @@
 import hmac
+import json
 import secrets
 
 from flask import Blueprint, abort, current_app, request
 
 from .. import billing, email_transport, inbox, inbox_ai
 from ..db import get_db
+from ..ai.evidence import display_fields
 from .webinars import _rate_limit
 
 inbox_bp = Blueprint("inbox", __name__, url_prefix="/api/inbox")
@@ -33,6 +35,18 @@ def _conv(conv_id):
 def _detail(conv_id):
     db = get_db()
     return inbox.detail(db, inbox.get(db, conv_id))
+
+
+def _conversation_evidence(db, conv):
+    last = db.execute("SELECT id, body FROM conversation_messages WHERE conversation_id = ? AND direction = 'inbound' ORDER BY id DESC LIMIT 1", (conv["id"],)).fetchone()
+    items = [display_fields("inbox_conversation", conv["id"], f"{conv['customer_name']} · {inbox.CHANNELS[conv['channel']]}",
+                            {"subject": conv["subject"], "intent": conv["intent"], "priority": conv["priority"]})]
+    if last:
+        items.append({"sourceType": "inbox_message", "sourceId": str(last["id"]), "sourceName": f"Latest message from {conv['customer_name']}", "excerpt": last["body"][:1200]})
+    contact = inbox.contact_of(db, conv)
+    if contact:
+        items.append(display_fields("crm_contact", contact["id"], f"{contact['name']} · {contact['company']}", {"stage": contact["stage"], "company": contact["company"]}))
+    return items
 
 
 def _token(db):
@@ -145,7 +159,11 @@ def update(conv_id):
 @inbox_bp.post("/conversations/<int:conv_id>/reply")
 def reply(conv_id):
     b = _body()
-    _run(inbox.reply, get_db(), _conv(conv_id), str(b.get("body") or ""), _user(), bool(b.get("aiDrafted")))
+    db, conv = get_db(), _conv(conv_id)
+    ai_drafted = bool(b.get("aiDrafted"))
+    if ai_drafted and b.get("humanReviewed") is not True:
+        abort(400, "Confirm that a person reviewed the AI-assisted reply before sending it.")
+    _run(inbox.reply, db, conv, str(b.get("body") or ""), _user(), ai_drafted, _conversation_evidence(db, conv) if ai_drafted else None)
     return _detail(conv_id), 201
 
 
@@ -157,16 +175,19 @@ def note(conv_id):
 
 @inbox_bp.post("/conversations/<int:conv_id>/draft")
 def draft(conv_id):
-    """An AI-written reply for a person to edit. Nothing is saved or sent."""
+    """A safe, deterministic reply template for a person to review. Nothing is sent."""
     db = get_db()
     conv = _conv(conv_id)
     text, by = inbox_ai.draft_reply(db, conv, inbox.messages_of(db, conv_id), inbox.contact_of(db, conv))
-    return {"draft": text, "by": by}
+    evidence = _conversation_evidence(db, conv)
+    db.execute("UPDATE conversations SET evidence_json = ? WHERE id = ?", (json.dumps(evidence, ensure_ascii=False), conv_id))
+    db.commit()
+    return {"draft": text, "by": by, "evidence": evidence, "requiresReview": True}
 
 
 @inbox_bp.post("/conversations/<int:conv_id>/analyze")
 def analyze(conv_id):
-    """Re-run AI triage now. This is an explicit request, so it replaces anything set by hand."""
+    """Re-run deterministic triage now. This explicit request replaces prior hand-set triage fields."""
     db = get_db()
     _conv(conv_id)
     inbox.triage_now(db, conv_id, use_llm=True, force=True)

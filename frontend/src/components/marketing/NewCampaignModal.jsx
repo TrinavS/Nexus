@@ -23,7 +23,7 @@ export default function NewCampaignModal({ onClose, onCreated }) {
     setBusy(true)
     try {
       const c = await api('/api/marketing/campaigns', { method: 'POST', body: JSON.stringify({ name, goal, emails, audience }) })
-      toast(`Drafted ${c.steps.length} email${c.steps.length === 1 ? '' : 's'} (${c.draftedBy}). Review them before launching.`)
+      toast(`Created ${c.steps.length} email${c.steps.length === 1 ? '' : 's'} from a safe template (${c.draftedBy}). Review them before launching.`)
       onCreated(c)
     } catch (e) {
       toast(e.message)

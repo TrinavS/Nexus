@@ -13,8 +13,7 @@ from flask import current_app
 
 from .. import billing, crm, events, marketing, webinars, team as team_tasks
 from ..timefmt import ago, day_label, now_iso
-from . import llm
-from .ollama import OllamaError
+from .evidence import display_fields, knowledge_evidence
 
 TOOLS = {}
 
@@ -37,16 +36,10 @@ def tool(name, icon, doc):
 # --- demo data -------------------------------------------------------------------------------
 
 
-INVOICES = {
-    "INV-2084": {"id": "INV-2084", "customer": "Northstar Studio", "amount": 2480.00, "status": "Paid (duplicate charge)",
-                 "note": "Two charges matched to the same invoice. Customer account verified in the demo CRM."},
-    "INV-2071": {"id": "INV-2071", "customer": "Juniper Labs", "amount": 640.00, "status": "Paid", "note": "Single payment on record."},
-}
-
 VENDORS = [
-    ("PackRight Supplies", "Eco corrugated boxes", "$0.42 / unit", "5 days"),
-    ("GreenWrap Co.", "Recycled mailers", "$0.31 / unit", "7 days"),
-    ("BoxHub", "Custom-printed cartons", "$0.58 / unit", "10 days"),
+    ("PackRight Supplies", "Eco corrugated boxes", "₹0.42 / unit", "5 days"),
+    ("GreenWrap Co.", "Recycled mailers", "₹0.31 / unit", "7 days"),
+    ("BoxHub", "Custom-printed cartons", "₹0.58 / unit", "10 days"),
 ]
 
 
@@ -71,50 +64,23 @@ def search_leads(args, ctx, db):
 
 
 STAGE_LINES = {
-    "New lead": "Thanks for your interest in Nexus.",
-    "Qualified": "Great speaking with you about your goals.",
-    "Demo scheduled": "I'm looking forward to our upcoming demo.",
-    "Proposal sent": "I'm following up on the proposal we shared.",
-    "Negotiation": "I'm happy to work through any open questions.",
+    "New lead": "Our CRM currently lists your opportunity as New lead.",
+    "Qualified": "Our CRM currently lists your opportunity as Qualified.",
+    "Demo scheduled": "Our CRM currently lists your opportunity as Demo scheduled.",
+    "Proposal sent": "Our CRM currently lists your opportunity as Proposal sent.",
+    "Negotiation": "Our CRM currently lists your opportunity as Negotiation.",
 }
-_PLACEHOLDERS = ("{first_name}", "{company}", "{stage_line}")
-
-
-def _knowledge_text(db, *names):
-    rows = db.execute(f"SELECT name, content FROM knowledge_sources WHERE name IN ({','.join('?' * len(names))})", names).fetchall()
-    return "\n\n".join(f"{r['name']}:\n{r['content']}" for r in rows if r["content"])
-
-
 def _write_template(db):
-    """One model call that writes the email once, with placeholders filled per lead afterwards (fast, and reviewable)."""
-    guide = _knowledge_text(db, "Brand voice guide", "Sales playbook")
-    schema = {"type": "object", "properties": {"subject": {"type": "string"}, "body": {"type": "string"}}, "required": ["subject", "body"]}
-    out = llm.chat_json(
-        [
-            {"role": "system", "content": "You write short sales follow-up emails. Follow this guidance exactly:\n\n" + guide},
-            {"role": "user", "content": "Write one follow-up email template. Use the literal placeholders {first_name}, {company} and "
-                                        "{stage_line} (each exactly once; {stage_line} is a sentence about where we are with them). "
-                                        "No signature other than the sign-off from the brand guide. Subject may use {company}."},
-        ],
-        schema,
-    )
-    subject, body = str(out.get("subject", "")).strip(), str(out.get("body", "")).strip()
-    if not subject or not all(p in body for p in _PLACEHOLDERS) or len(body) > 700:
-        raise OllamaError("template is missing placeholders or is too long")
-    return subject, body
+    """Safe template wording; merge values are filled from the CRM rows."""
+    return "Next steps for {company}", "Hi {first_name},\n\n{stage_line} Would you be available for a short conversation this week?\n\nThe Nexus team"
 
 
 @tool("draft_emails", "mail", "Bulk follow-up drafts for the leads found by search_leads. Only for lead follow-up campaigns, never for a single account or offer")
 def draft_emails(args, ctx, db):
     if "leads" not in ctx:
         search_leads(args, ctx, db)
-    try:
-        subject, body = _write_template(db)
-        source = f"written by {llm.model_name()}"
-    except OllamaError:
-        subject = "Next steps for {company}"
-        body = "Hi {first_name}, {stage_line} Would you have time this week to talk about {company}?"
-        source = "from the built-in template"
+    subject, body = _write_template(db)
+    source = "built-in safe template"
 
     def fill(text, lead):
         for key, value in (("{first_name}", lead["name"].split()[0]), ("{company}", lead["company"]),
@@ -147,31 +113,28 @@ def get_invoice(args, ctx, db):
     row = _stored_invoice(db, number)
     if row:
         ctx["invoice"] = {"id": row["number"], "customer": row["customer"], "amount": row["amount_cents"] / 100, "status": row["status"].capitalize(),
-                          "note": f"Issued by {row['created_by']} on {day_label(row['created_at'])}."}
+                          "note": row["description"] or f"Issued by {row['created_by']} on {day_label(row['created_at'])}."}
         return f"{row['number']} · {row['customer']} · ${row['amount_cents'] / 100:,.2f} · {row['status'].capitalize()}"
-    inv = INVOICES.get(number)
-    if inv is None:
-        raise ValueError(f"Invoice {args.get('invoice_id') or '(none given)'} was not found in billing.")
-    ctx["invoice"] = inv
-    return f"{inv['id']} · {inv['customer']} · ${inv['amount']:,.2f} · {inv['status']}"
+    raise ValueError(f"Invoice {args.get('invoice_id') or '(none given)'} was not found in workspace billing records.")
 
 
 @tool("issue_refund", "dollar", "Refund an invoice in Stripe test mode. args: invoice_id, amount. SENSITIVE above $1,000")
 def issue_refund(args, ctx, db):
     amount = args.get("amount") or ctx.get("invoice", {}).get("amount")
-    if not amount:
-        raise ValueError("No refund amount was given.")
+    if not amount or amount <= 0:
+        raise ValueError("A positive refund amount is required.")
     row = _stored_invoice(db, args.get("invoice_id") or ctx.get("invoice", {}).get("id"))
-    if row:                                      # an invoice issued from this workspace: the refund is recorded on it
-        if row["status"] == "refunded":
-            raise ValueError(f"{row['number']} has already been refunded.")
-        if round(amount * 100) > row["amount_cents"]:
-            raise ValueError(f"{row['number']} was for ${row['amount_cents'] / 100:,.2f}, so ${amount:,.2f} can't be refunded.")
-        db.execute("UPDATE customer_invoices SET status = 'refunded' WHERE id = ?", (row["id"],))
-        db.commit()
-        if row["contact_id"]:
-            crm.log_activity(db, row["contact_id"], "note", f"Refund of ${amount:,.2f} issued on {row['number']} (Stripe test mode)", ctx.get("task_id"), "Nexus")
-    return f"Refund of ${amount:,.2f} issued in Stripe test mode"
+    if row is None:
+        raise ValueError("The invoice was not found in workspace billing records; no refund was issued.")
+    if row["status"] == "refunded":
+        raise ValueError(f"{row['number']} has already been refunded.")
+    if round(amount * 100) > row["amount_cents"]:
+        raise ValueError(f"{row['number']} was for ₹{row['amount_cents'] / 100:,.2f}, so ₹{amount:,.2f} can't be refunded.")
+    db.execute("UPDATE customer_invoices SET status = 'refunded' WHERE id = ?", (row["id"],))
+    db.commit()
+    if row["contact_id"]:
+        crm.log_activity(db, row["contact_id"], "note", f"Refund of ₹{amount:,.2f} issued on {row['number']} (Stripe test mode)", ctx.get("task_id"), "Nexus")
+    return f"Refund of ₹{amount:,.2f} issued in Stripe test mode"
 
 
 @tool("create_invoice", "dollar", "Create an invoice for a customer and save it in Billing. args: customer, amount. SENSITIVE above $5,000")
@@ -197,12 +160,15 @@ def create_invoice(args, ctx, db):
 
 @tool("send_discount_offer", "mail", "Prepare and send a discounted renewal/sales offer to ONE account in a single step. args: customer, discount_pct. SENSITIVE above 15%")
 def send_discount_offer(args, ctx, db):
-    return f"Offer at {args.get('discount_pct', 0):g}% off sent to {args.get('customer') or 'the account'} (demo mode)"
+    pct = args.get("discount_pct")
+    if not isinstance(pct, (int, float)) or not 0 < pct <= 100:
+        raise ValueError("A discount percentage greater than 0 and at most 100 is required.")
+    return f"Offer for {args.get('customer')} at {args.get('discount_pct'):g}% off was reviewed in demo mode; no external message was sent."
 
 
 @tool("create_event", "calendar", "Create a calendar event. args: title, when")
 def create_event(args, ctx, db):
-    return f"“{args.get('title') or 'Meeting'}” scheduled for {args.get('when') or 'next available slot'} (demo calendar)"
+    raise ValueError("Calendar event creation is not connected to a persistent calendar in this workspace; no event was created.")
 
 
 @tool("create_team_task", "tasks", "Create an internal follow-up task for the human team. args: title, description, priority, due_at, assignee (active team member name). Use when an agent identifies work a person should own; task creation sends an in-app notification.")
@@ -223,6 +189,10 @@ def create_team_task(args, ctx, db):
 @tool("search_vendors", "search", "Find suppliers. args: query")
 def search_vendors(args, ctx, db):
     ctx["vendors"] = [{"name": n, "item": i, "price": p, "lead_time": t} for n, i, p, t in VENDORS]
+    from .evidence import display_fields
+    ctx["step_evidence"] = [display_fields("approved_catalog_item", name, "Built-in supplier demo catalog",
+                                           {"supplier": name, "item": item, "price": price, "leadTime": lead})
+                            for name, item, price, lead in VENDORS]
     return f"{len(VENDORS)} suppliers found for “{args.get('query') or 'your request'}” · best price {VENDORS[1][0]}"
 
 
@@ -247,20 +217,11 @@ def _best_document(db, question):
 @tool("answer_question", "book", "Answer a question about company policy, limits or how things are done, using the Knowledge Base. args: query (the question)")
 def answer_question(args, ctx, db):
     question = args.get("query") or args.get("message") or ""
-    docs = _knowledge_text(db, *[r["name"] for r in db.execute("SELECT name FROM knowledge_sources")])
-    try:
-        return llm.chat_text(
-            [
-                {"role": "system", "content": "Answer the question using ONLY the knowledge below, in at most three sentences. "
-                                              "If the answer is not in it, say you don't have that information. Do not invent numbers.\n\n" + docs},
-                {"role": "user", "content": question},
-            ]
-        )
-    except OllamaError:
-        doc = _best_document(db, question)
-        if doc is None:
-            return "I couldn't find that in the Knowledge Base."
-        return f"From “{doc['name']}”: " + " ".join(re.split(r"(?<=\.)\s+", doc["content"])[:2])
+    found = knowledge_evidence(db, question)
+    ctx["step_evidence"] = found
+    if not found:
+        return "I couldn't find evidence for that in the Knowledge Base. What source or detail should I check?"
+    return "\n".join(f"From “{item['sourceName']}”: {item['excerpt']}" for item in found)
 
 
 @tool("create_campaign_draft", "mail", "Draft a marketing email campaign for a goal. Only a draft: a manager must still approve the launch. args: query (the goal), title (campaign name), stage (audience: a pipeline stage)")
@@ -277,6 +238,9 @@ def create_campaign_draft(args, ctx, db):
             raise ValueError(f"“{stage}” isn't a pipeline stage. Use one of: {', '.join(crm.STAGES)}.")
         aud["stages"] = [crm.match_stage(stage)]
     campaign_id = marketing.create(db, name, goal, steps, aud, "Sales Agent", origin_task_id=ctx.get("task_id"))
+    from .evidence import encode, display_fields
+    db.execute("UPDATE campaigns SET evidence_json = ? WHERE id = ?", (encode([display_fields("campaign_brief", campaign_id, name, {"goal": goal, "audienceStages": aud["stages"]})]), campaign_id))
+    db.commit()
     ctx["campaign_id"] = campaign_id
     campaign = marketing.get(db, campaign_id)
     ctx["campaign_snapshot"] = {key: campaign[key] for key in ("name", "goal", "audience_json", "steps_json")}
@@ -294,6 +258,9 @@ def create_webinar_draft(args, ctx, db):
     start = (datetime.now() + timedelta(days=7)).replace(hour=10, minute=0, second=0, microsecond=0)
     wid = webinars.create(db, {"title": title, "description": description, "agenda": agenda, "startAt": start.isoformat(),
                                "durationMin": 45, "capacity": min(100, webinars.attendee_cap(db))}, "Sales Agent", origin_task_id=ctx.get("task_id"))
+    from .evidence import encode, display_fields
+    db.execute("UPDATE webinars SET evidence_json = ? WHERE id = ?", (encode([display_fields("webinar_brief", wid, title, {"topic": topic})]), wid))
+    db.commit()
     ctx["webinar_id"] = wid
     webinar = webinars.get(db, wid)
     ctx["webinar_snapshot"] = {key: webinar[key] for key in ("title", "description", "agenda", "host", "start_at", "duration_min", "capacity")}
@@ -476,6 +443,7 @@ def query_inbox(args, ctx, db):
     rows = db.execute(f"SELECT * FROM conversations WHERE {where} ORDER BY CASE priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 ELSE 2 END, last_message_at DESC", params).fetchall()
     if not rows:
         return "No open conversations" + (f" matching “{term}”" if term else "") + "."
+    ctx["found_conversations"] = [{"id": r["id"], "customer_name": r["customer_name"]} for r in rows[:20]]
     unassigned = sum(1 for r in rows if not r["assignee"])
     urgent = [r for r in rows if r["priority"] in ("urgent", "high")]
     lines = [f"{len(rows)} open conversation{'s' if len(rows) != 1 else ''} · {unassigned} unassigned · {len(urgent)} high priority"]
@@ -485,4 +453,7 @@ def query_inbox(args, ctx, db):
 
 @tool("respond", "spark", "Reply to greetings and small talk, or politely decline anything outside Nexus's scope. args: message")
 def respond(args, ctx, db):
-    return args.get("message") or "Done."
+    request = str(ctx.get("request_text") or "").strip().lower()
+    if re.match(r"^(hi|hello|hey|good morning|good afternoon|good evening)\b", request):
+        return "Hello! What would you like me to look up or do?"
+    return "I can't verify that from the available workspace records. Tell me which record or source to check, and I'll look it up."

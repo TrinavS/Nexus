@@ -4,6 +4,7 @@ import Icon from '../../icons/Icon'
 import { useToast } from '../../context/toast'
 import ChannelBadge, { PriorityTag } from './ChannelBadge'
 import { STATUS_LABEL } from './inboxFormat'
+import EvidenceList from '../ui/EvidenceList'
 
 const changed = () => window.dispatchEvent(new Event('nexus:changed'))
 
@@ -12,6 +13,7 @@ export default function Thread({ c, onStatus, emailTransport }) {
   const [mode, setMode] = useState('reply')
   const [text, setText] = useState('')
   const [fromAi, setFromAi] = useState(null)   // who wrote the draft currently in the box
+  const [draftEvidence, setDraftEvidence] = useState([])
   const [busy, setBusy] = useState('')
   const box = useRef(null)
 
@@ -25,6 +27,7 @@ export default function Thread({ c, onStatus, emailTransport }) {
       const r = await api(`/api/inbox/conversations/${c.id}/draft`, { method: 'POST' })
       setText(r.draft)
       setFromAi(r.by)
+      setDraftEvidence(r.evidence || [])
       setMode('reply')
     } catch (e) {
       toast(e.message)
@@ -37,10 +40,11 @@ export default function Thread({ c, onStatus, emailTransport }) {
     setBusy('send')
     try {
       const path = mode === 'note' ? 'notes' : 'reply'
-      const body = mode === 'note' ? { body: text } : { body: text, aiDrafted: !!fromAi }
+      const body = mode === 'note' ? { body: text } : { body: text, aiDrafted: !!fromAi, humanReviewed: !!fromAi }
       await api(`/api/inbox/conversations/${c.id}/${path}`, { method: 'POST', body: JSON.stringify(body) })
       setText('')
       setFromAi(null)
+      setDraftEvidence([])
       toast(mode === 'note' ? 'Note added. Only your team can see it.' : c.channel === 'email' ? 'Email accepted by SMTP.' : 'Reply sent (simulated).')
       changed()
     } catch (e) {
@@ -82,9 +86,10 @@ export default function Thread({ c, onStatus, emailTransport }) {
             <div className={'ib-msg ' + m.direction} key={m.id}>
               <div className="ib-bubble">{m.body}</div>
               <small>
-                {m.author} · {m.ago}
-                {m.aiDrafted ? ' · AI-drafted, edited by a person' : ''}
+                    {m.author} · {m.ago}
+                {m.aiDrafted ? ' · Template draft reviewed by a person' : ''}
               </small>
+                  {m.aiDrafted ? <EvidenceList items={m.evidence} /> : null}
             </div>
           ),
         )}
@@ -99,6 +104,7 @@ export default function Thread({ c, onStatus, emailTransport }) {
             <Icon name="file" size={12} /> Internal note
           </button>
         </div>
+        {fromAi ? <EvidenceList items={draftEvidence} /> : null}
         {resolved && mode === 'reply' ? (
           <div className="ib-resolved">This conversation is resolved. Reopen it to reply.</div>
         ) : paused && mode === 'reply' ? (
@@ -133,7 +139,7 @@ export default function Thread({ c, onStatus, emailTransport }) {
               <span className="ib-grow" />
               {mode === 'reply' ? (
                 <button className="btn small" onClick={draft} disabled={!!busy}>
-                  <Icon name="spark" /> {busy === 'draft' ? 'Writing…' : 'Draft with AI'}
+                  <Icon name="spark" /> {busy === 'draft' ? 'Preparing…' : 'Draft safe reply'}
                 </button>
               ) : null}
               <button className="btn primary small" onClick={send} disabled={!!busy || !text.trim()}>

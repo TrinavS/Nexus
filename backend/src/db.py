@@ -34,7 +34,8 @@ CREATE TABLE IF NOT EXISTS task_messages (
     task_id    TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
     role       TEXT NOT NULL,                    -- user | agent
     content    TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    evidence_json TEXT NOT NULL DEFAULT '[]'
 );
 
 CREATE TABLE IF NOT EXISTS task_steps (
@@ -49,7 +50,8 @@ CREATE TABLE IF NOT EXISTS task_steps (
     attempt  INTEGER NOT NULL DEFAULT 1,
     retry_safe INTEGER NOT NULL DEFAULT 0,
     started_at TEXT,
-    finished_at TEXT
+    finished_at TEXT,
+    evidence_json TEXT NOT NULL DEFAULT '[]'
 );
 
 CREATE TABLE IF NOT EXISTS approvals (
@@ -166,7 +168,8 @@ CREATE TABLE IF NOT EXISTS campaigns (
     updated_at   TEXT NOT NULL,
     launched_at  TEXT,
     completed_at TEXT,
-    origin_task_id TEXT
+    origin_task_id TEXT,
+    evidence_json TEXT NOT NULL DEFAULT '[]'
 );
 
 CREATE TABLE IF NOT EXISTS enrollments (
@@ -217,7 +220,8 @@ CREATE TABLE IF NOT EXISTS webinars (
     published_at TEXT,
     started_at   TEXT,
     ended_at     TEXT,
-    origin_task_id TEXT
+    origin_task_id TEXT,
+    evidence_json TEXT NOT NULL DEFAULT '[]'
 );
 
 CREATE TABLE IF NOT EXISTS webinar_registrants (
@@ -268,7 +272,8 @@ CREATE TABLE IF NOT EXISTS conversations (
     updated_at   TEXT NOT NULL,
     last_message_at TEXT NOT NULL,
     first_response_at TEXT,
-    resolved_at  TEXT
+    resolved_at  TEXT,
+    evidence_json TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS idx_conv_handle ON conversations(channel, handle);
 CREATE INDEX IF NOT EXISTS idx_conv_contact ON conversations(contact_id);
@@ -280,7 +285,8 @@ CREATE TABLE IF NOT EXISTS conversation_messages (
     author       TEXT NOT NULL,
     body         TEXT NOT NULL,
     ai_drafted   INTEGER NOT NULL DEFAULT 0,           -- an outbound reply that started as an AI draft
-    created_at   TEXT NOT NULL
+    created_at   TEXT NOT NULL,
+    evidence_json TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS idx_conv_msgs ON conversation_messages(conversation_id, id);
 
@@ -332,7 +338,8 @@ CREATE TABLE IF NOT EXISTS workflow_run_steps (        -- the execution log
     detail       TEXT NOT NULL DEFAULT '',
     attempt      INTEGER NOT NULL DEFAULT 1,
     started_at   TEXT NOT NULL,
-    finished_at  TEXT
+    finished_at  TEXT,
+    evidence_json TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS idx_wrsteps ON workflow_run_steps(run_id, seq);
 
@@ -476,7 +483,8 @@ CREATE TABLE IF NOT EXISTS workflows (
     webhook_token TEXT NOT NULL DEFAULT '',    -- secret an external system sends to trigger an Active workflow
     trigger_kind TEXT,                         -- automations: manual | webhook | schedule | event (NULL for the original inquiry workflows)
     trigger_event TEXT,
-    next_run_at TEXT
+    next_run_at TEXT,
+    evidence_json TEXT NOT NULL DEFAULT '[]'
 );
 
 CREATE TABLE IF NOT EXISTS products (
@@ -599,6 +607,14 @@ MIGRATIONS = [
     ("campaigns", "origin_task_id", "TEXT"),
     ("webinars", "origin_task_id", "TEXT"),
     ("team_tasks", "contact_id", "INTEGER REFERENCES contacts(id) ON DELETE SET NULL"),
+    ("task_messages", "evidence_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ("task_steps", "evidence_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ("campaigns", "evidence_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ("webinars", "evidence_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ("conversations", "evidence_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ("conversation_messages", "evidence_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ("workflows", "evidence_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ("workflow_run_steps", "evidence_json", "TEXT NOT NULL DEFAULT '[]'"),
 ]
 
 
@@ -652,7 +668,7 @@ def init_db(app):
     """Create tables and seed demo data on first run."""
     from .billing import ensure_subscription
     from . import inventory as inventory_store
-    from .seed import backfill_crm, backfill_inbox, backfill_knowledge, backfill_webhook_tokens, backfill_workflows, seed_if_empty
+    from .seed import backfill_crm, backfill_demo_invoices, backfill_inbox, backfill_knowledge, backfill_webhook_tokens, backfill_workflows, seed_if_empty
 
     path = Path(app.config["DATABASE_PATH"])
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -677,6 +693,8 @@ def init_db(app):
         )
         backfill_knowledge(db)
         backfill_crm(db)
+        if app.config["SEED_DEMO_DATA"]:
+            backfill_demo_invoices(db)
         inventory_store.ensure(db, commit=False)
         ensure_subscription(db)
         backfill_workflows(db)

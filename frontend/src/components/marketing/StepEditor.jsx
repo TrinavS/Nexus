@@ -3,12 +3,14 @@ import { api } from '../../api'
 import Icon from '../../icons/Icon'
 import { useToast } from '../../context/toast'
 import { useApi } from '../../hooks/useApi'
+import EvidenceList from '../ui/EvidenceList'
 
 function Step({ step, index, editable, goal, canRemove, tags, onChange, onRemove }) {
   const toast = useToast()
   const bodyRef = useRef(null)
   const [preview, setPreview] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [evidence, setEvidence] = useState([])
   const set = (patch) => {
     setPreview(null)
     onChange({ ...step, ...patch })
@@ -31,9 +33,10 @@ function Step({ step, index, editable, goal, canRemove, tags, onChange, onRemove
   async function rewrite() {
     setBusy(true)
     try {
-      const { steps, draftedBy } = await api('/api/marketing/ai/draft', { method: 'POST', body: JSON.stringify({ goal, emails: 1 }) })
+      const { steps, draftedBy, evidence: sources } = await api('/api/marketing/ai/draft', { method: 'POST', body: JSON.stringify({ goal, emails: 1 }) })
       set({ subject: steps[0].subject, body: steps[0].body })
-      toast('Rewritten by ' + draftedBy + '.')
+      setEvidence(sources || [])
+      toast('Created with ' + draftedBy + '.')
     } catch (e) {
       toast(e.message)
     } finally {
@@ -87,7 +90,7 @@ function Step({ step, index, editable, goal, canRemove, tags, onChange, onRemove
         </button>
         {editable ? (
           <button className="btn small" disabled={busy || !goal} onClick={rewrite} title={goal ? '' : 'Add a goal first'}>
-            <Icon name="spark" /> {busy ? 'Writing…' : 'Rewrite with AI'}
+            <Icon name="spark" /> {busy ? 'Drafting…' : 'Rewrite from goal'}
           </button>
         ) : null}
         {editable && canRemove ? (
@@ -103,6 +106,7 @@ function Step({ step, index, editable, goal, canRemove, tags, onChange, onRemove
           {preview.body}
         </div>
       ) : null}
+      <EvidenceList items={evidence} />
     </div>
   )
 }

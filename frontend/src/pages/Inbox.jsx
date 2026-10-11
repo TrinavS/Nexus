@@ -67,7 +67,7 @@ export default function Inbox() {
       <PageHeading
         eyebrow="MANAGE"
         title="Inbox"
-        desc="Customer conversations are matched to your CRM and triaged by AI. Email replies use SMTP when configured; WhatsApp and Facebook Messenger are paused."
+        desc="Customer conversations are matched to your CRM and triaged with workspace rules. AI reply drafts use safe templates and require a person to review before sending; email uses SMTP when configured. WhatsApp and Facebook Messenger are paused."
       >
         <button className="btn" onClick={() => setConnecting(true)}>
           <Icon name="plug" /> Connect channels

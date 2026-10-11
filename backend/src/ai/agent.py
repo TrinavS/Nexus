@@ -15,6 +15,7 @@ from ..timefmt import now_iso
 from .planner import make_plan
 from ..workflows.tools import WF_TOOLS
 from .tools import TOOLS
+from .evidence import clean as clean_evidence, decode as decode_evidence, display_fields, encode as encode_evidence
 
 SAFE_RETRY_TOOLS = {
     "get_invoice", "search_leads", "search_vendors", "summarize_approvals", "query_crm", "query_billing",
@@ -41,7 +42,8 @@ def _run(app, task_id, mode, approved=True, decided_by="", start=0):
     try:
         if mode == "plan":
             if _task(db, task_id)["plan_json"] is None:
-                _plan(db, app, task_id)
+                if not _plan(db, app, task_id):
+                    return
             _execute(db, app, task_id, 0)
         elif mode == "retry":
             _execute(db, app, task_id, start)
@@ -72,8 +74,9 @@ def _task(db, task_id):
     ).fetchone()
 
 
-def _say(db, task_id, content):
-    db.execute("INSERT INTO task_messages (task_id, role, content, created_at) VALUES (?,?,?,?)", (task_id, "agent", content, now_iso()))
+def _say(db, task_id, content, evidence=None):
+    db.execute("INSERT INTO task_messages (task_id, role, content, created_at, evidence_json) VALUES (?,?,?,?,?)",
+               (task_id, "agent", content, now_iso(), encode_evidence(evidence or [])))
     db.commit()
 
 
@@ -114,8 +117,56 @@ def _save_ctx(db, task_id, ctx):
 
 def _plan(db, app, task_id):
     task = _task(db, task_id)
-    plan, source = make_plan(task["request"], _history(db, task))
+    replies = db.execute("SELECT role, content FROM task_messages WHERE task_id = ? AND role = 'user' ORDER BY id", (task_id,)).fetchall()
+    transcript = "\n".join(f"User: {r['content']}" for r in replies)
+    plan, source = make_plan(transcript or task["request"], _history(db, task))
+    missing = _missing_inputs(db, plan)
+    if missing:
+        _await_input(db, task_id, missing)
+        return False
     install_plan(db, task_id, plan, source)
+    return True
+
+
+_REQUIRED = {
+    "get_invoice": ("invoice_id",), "issue_refund": ("invoice_id", "amount"),
+    "create_invoice": ("customer", "amount"), "send_discount_offer": ("customer", "discount_pct"),
+    "create_event": ("title", "when"), "create_team_task": ("title",),
+    "create_contact": ("name", "company"), "create_campaign_draft": ("query",),
+    "create_webinar_draft": ("query",),
+}
+
+
+def _missing_inputs(db, plan):
+    missing = []
+    for step in plan["steps"]:
+        tool, args = step["tool"], step["args"]
+        absent = [key for key in _REQUIRED.get(tool, ()) if args.get(key) in (None, "", 0)]
+        if tool in ("issue_refund", "create_invoice") and args.get("amount") is not None and args["amount"] <= 0:
+            absent.append("a positive amount")
+        if tool == "send_discount_offer" and args.get("discount_pct") is not None and not 0 < args["discount_pct"] <= 100:
+            absent.append("a discount percentage greater than 0 and at most 100")
+        if tool in ("get_invoice", "issue_refund"):
+            number = str(args.get("invoice_id") or "").upper()
+            if number and not db.execute("SELECT 1 FROM customer_invoices WHERE number = ?", (number,)).fetchone():
+                absent.append("an invoice recorded in workspace billing")
+        if tool in ("create_invoice", "send_discount_offer") and args.get("customer"):
+            term = str(args["customer"]).strip()
+            matches = db.execute("SELECT id FROM contacts WHERE name = ? COLLATE NOCASE OR company = ? COLLATE NOCASE", (term, term)).fetchall()
+            if len(matches) != 1:
+                absent.append("one exact, unambiguous CRM customer match")
+        if absent:
+            missing.append(f"{step['name']}: " + ", ".join(dict.fromkeys(absent)))
+    return missing
+
+
+def _await_input(db, task_id, missing):
+    task = _task(db, task_id)
+    agent = _agent_of(task)
+    db.execute("UPDATE tasks SET status = 'Awaiting input', plan_json = NULL, ctx_json = NULL, updated_at = ? WHERE id = ?", (now_iso(), task_id))
+    db.commit()
+    _say(db, task_id, "**Awaiting input**\nI have not made any changes. Please provide or clarify: " + "; ".join(missing) + ".")
+    _audit(db, task_id, agent, agent, "Requested clarification", task["name"], "Awaiting input", "; ".join(missing), "help", "action")
 
 
 def _history(db, task):
@@ -163,6 +214,7 @@ def _execute(db, app, task_id, start):
     ctx.setdefault("approved", [])
     ctx["task_id"] = task_id   # lets tools record what they did against CRM contacts
     ctx["agent"] = agent
+    ctx["request_text"] = task["request"]
     steps = plan["steps"]
 
     # Workflow runs use the fixed workflow building blocks; everything else is limited to the agent's own tools.
@@ -215,7 +267,9 @@ def _execute(db, app, task_id, start):
             return _fail(db, task_id, f"“{s['name']}” failed: {message}", (s["name"], row["attempt"]))
 
         finished = now_iso()
-        db.execute("UPDATE task_steps SET state = 'done', detail = ?, at = ?, finished_at = ? WHERE id = ?", (result, finished, finished, row["id"]))
+        evidence = _step_evidence(db, s["tool"], s["args"], ctx)
+        db.execute("UPDATE task_steps SET state = 'done', detail = ?, at = ?, finished_at = ?, evidence_json = ? WHERE id = ?",
+                   (result, finished, finished, encode_evidence(evidence), row["id"]))
         _audit(db, task_id, agent, agent, s["name"], task["name"], "Success",
                f"Attempt {row['attempt']} · initiated by {task['created_by']} · {result}",
                _tool(s["tool"]).icon, audit.tool_category(s["tool"]))
@@ -284,8 +338,9 @@ def _resume(db, app, task_id, approved, decided_by):
 
 
 def _finish(db, task_id, agent, plan):
-    done = db.execute("SELECT name, detail FROM task_steps WHERE task_id = ? AND state = 'done' AND plan_index IS NOT NULL ORDER BY position",
+    done = db.execute("SELECT name, detail, evidence_json FROM task_steps WHERE task_id = ? AND state = 'done' AND plan_index IS NOT NULL ORDER BY position",
                       (task_id,)).fetchall()
+    evidence = clean_evidence([item for r in done for item in decode_evidence(r["evidence_json"])])
     if _chat_only(plan):  # a conversation: the answer itself is the output
         output = "\n".join(r["detail"] for r in done if r["detail"])
         reply = output
@@ -295,7 +350,76 @@ def _finish(db, task_id, agent, plan):
     db.execute("UPDATE tasks SET output = ? WHERE id = ?", (output, task_id))
     db.execute("UPDATE agents SET tasks_count = tasks_count + 1, last_active = ? WHERE name = ?", (now_iso(), agent))
     _status(db, task_id, "Completed")
-    _say(db, task_id, reply)
+    _say(db, task_id, reply, evidence)
+
+
+def _step_evidence(db, tool, args, ctx):
+    explicit = clean_evidence(ctx.pop("step_evidence", []))
+    if explicit:
+        return explicit
+    if tool in ("query_crm", "search_leads"):
+        records = ctx.get("found_contacts", []) or ctx.get("leads", [])
+        ids = [int(r["id"]) for r in records if str(r.get("id", "")).isdigit()][:100]
+        if not ids: return []
+        rows = db.execute(f"SELECT id, name, company, stage, owner, email, last_contacted_at FROM contacts WHERE id IN ({','.join('?' * len(ids))}) ORDER BY id", ids).fetchall()
+        return [display_fields("crm_contact", r["id"], f"{r['name']} · {r['company']}",
+                               {k: r[k] for k in ("stage", "owner", "email", "last_contacted_at")}) for r in rows]
+    if tool == "create_contact" and ctx.get("contact_id"):
+        row = db.execute("SELECT id, name, company, email, phone, stage FROM contacts WHERE id = ?", (ctx["contact_id"],)).fetchone()
+        if row: return [display_fields("crm_contact", row["id"], f"{row['name']} · {row['company']}", {k: row[k] for k in ("email", "phone", "stage")})]
+    if tool == "send_discount_offer" and args.get("customer"):
+        term = str(args["customer"]).strip()
+        rows = db.execute("SELECT id, name, company, stage, annual_price FROM contacts WHERE name = ? COLLATE NOCASE OR company = ? COLLATE NOCASE", (term, term)).fetchall()
+        return [display_fields("crm_contact", r["id"], f"{r['name']} · {r['company']}", {"stage": r["stage"], "annualPrice": r["annual_price"]}) for r in rows]
+    if tool == "create_invoice" and ctx.get("created_invoice"):
+        row = db.execute("SELECT id, number, customer, amount_cents, status FROM customer_invoices WHERE number = ?", (ctx["created_invoice"]["id"],)).fetchone()
+        if row: return [display_fields("billing_invoice", row["id"], row["number"], {"customer": row["customer"], "amount": row["amount_cents"] / 100, "status": row["status"]})]
+    if tool == "create_team_task" and ctx.get("team_task_id"):
+        row = db.execute("SELECT id, title, description, priority, due_at, status FROM team_tasks WHERE id = ?", (ctx["team_task_id"],)).fetchone()
+        if row: return [display_fields("team_task", row["id"], row["title"], {k: row[k] for k in ("description", "priority", "due_at", "status")})]
+    if tool in ("get_invoice", "query_billing", "issue_refund"):
+        number = args.get("invoice_id") or ctx.get("invoice", {}).get("id")
+        term = str(args.get("query") or "").strip()
+        sql = "SELECT id, number, customer, amount_cents, status, created_at FROM customer_invoices"
+        if number:
+            rows = db.execute(sql + " WHERE number = ?", (number,)).fetchall()
+        elif tool == "query_billing" and term:
+            rows = db.execute(sql + " WHERE customer LIKE ? OR number LIKE ? ORDER BY id DESC", (f"%{term}%", f"%{term}%")).fetchall()
+        else:
+            rows = db.execute(sql + " ORDER BY id DESC LIMIT 20").fetchall()
+        evidence = [display_fields("billing_invoice", r["id"], r["number"], {"customer": r["customer"], "amount": r["amount_cents"] / 100, "status": r["status"], "createdAt": r["created_at"]}) for r in rows]
+        if tool == "query_billing":
+            from .. import billing
+            state = billing.state(db)
+            evidence.append(display_fields("billing_account", "workspace-subscription", "Workspace billing account",
+                                           {"plan": billing.PLANS[state["plan"]]["name"], "status": state["status"], "periodEnd": state["periodEnd"]}))
+            own = db.execute("SELECT id, number, amount_cents, status FROM invoices ORDER BY id DESC LIMIT 3").fetchall()
+            evidence.extend(display_fields("subscription_invoice", r["id"], r["number"], {"amount": r["amount_cents"] / 100, "status": r["status"]}) for r in own)
+        return evidence
+    specs = {
+        "query_marketing": ("SELECT id, name, goal, status FROM campaigns ORDER BY id DESC LIMIT 20", "campaign", "name", {"goal": "goal", "status": "status"}),
+        "query_webinars": ("SELECT id, title, status, start_at, capacity FROM webinars ORDER BY id DESC LIMIT 20", "webinar", "title", {"status": "status", "startAt": "start_at", "capacity": "capacity"}),
+        "query_inbox": ("SELECT id, customer_name, channel, status, priority, intent, last_message_at FROM conversations WHERE status != 'resolved' ORDER BY id DESC LIMIT 20", "inbox_conversation", "customer_name", {"channel": "channel", "status": "status", "priority": "priority", "intent": "intent", "lastMessageAt": "last_message_at"}),
+        "summarize_approvals": ("SELECT id, risk, amount, description FROM approvals WHERE status = 'pending' ORDER BY requested_at", "approval", "id", {"risk": "risk", "amount": "amount", "description": "description"}),
+    }
+    if tool in specs:
+        sql, typ, label, fields = specs[tool]
+        found_key = {"query_marketing": "found_campaigns", "query_webinars": "found_webinars", "query_inbox": "found_conversations"}.get(tool)
+        ids = [int(r["id"]) for r in ctx.get(found_key, []) if str(r.get("id", "")).isdigit()] if found_key else []
+        if ids:
+            base = sql.split(" ORDER BY", 1)[0]
+            joiner = " AND " if " WHERE " in base.upper() else " WHERE "
+            rows = db.execute(f"{base}{joiner}id IN ({','.join('?' * len(ids))})", ids).fetchall()
+        else:
+            rows = db.execute(sql).fetchall() if not found_key else []
+        return [display_fields(typ, r["id"], r[label], {out: r[src] for out, src in fields.items()}) for r in rows]
+    if tool == "create_campaign_draft" and ctx.get("campaign_id"):
+        row = db.execute("SELECT id, name, goal FROM campaigns WHERE id = ?", (ctx["campaign_id"],)).fetchone()
+        if row: return [display_fields("campaign", row["id"], row["name"], {"goal": row["goal"]})]
+    if tool == "create_webinar_draft" and ctx.get("webinar_id"):
+        row = db.execute("SELECT id, title, description FROM webinars WHERE id = ?", (ctx["webinar_id"],)).fetchone()
+        if row: return [display_fields("webinar", row["id"], row["title"], {"description": row["description"]})]
+    return []
 
 
 def retry_task(app, task_id, by):

@@ -7,6 +7,7 @@ import { money } from '../crm/crmFormat'
 import { useToast } from '../../context/toast'
 import ChannelBadge from './ChannelBadge'
 import { PRIORITIES, SENTIMENT_LABEL } from './inboxFormat'
+import EvidenceList from '../ui/EvidenceList'
 
 const changed = () => window.dispatchEvent(new Event('nexus:changed'))
 
@@ -127,12 +128,13 @@ export default function Details({ c, meta, onOpen }) {
 
       <section className="card ib-box">
         <div className="ib-box-head">
-          <h3>AI INSIGHTS</h3>
+          <h3>WORKSPACE TRIAGE</h3>
           <button className="btn small quiet" disabled={!!busy} onClick={() => act('ai', 'analyze', { method: 'POST' }, 'Triage refreshed.')}>
-            <Icon name="spark" /> {busy === 'ai' ? 'Thinking…' : 'Re-run'}
+            <Icon name="refresh" /> {busy === 'ai' ? 'Updating…' : 'Re-run'}
           </button>
         </div>
         <p className="ib-summary">{c.summary || 'No summary yet.'}</p>
+        <EvidenceList items={c.evidence} />
         <div className="crm-sub">
           By {c.analysedBy || 'built-in rules'} · {SENTIMENT_LABEL[c.sentiment]} tone
         </div>

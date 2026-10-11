@@ -8,6 +8,7 @@ import RegistrantsPanel from '../components/webinars/RegistrantsPanel'
 import { KIND_LABEL, STATUS_LABEL, toInput } from '../components/webinars/webinarFormat'
 import { useToast } from '../context/toast'
 import { useApi } from '../hooks/useApi'
+import EvidenceList from '../components/ui/EvidenceList'
 
 const refresh = () => window.dispatchEvent(new Event('nexus:changed'))
 const DONE = ['completed', 'cancelled']
@@ -19,6 +20,7 @@ export default function WebinarDetail() {
   const { data: server, loading, error } = useApi('/api/webinars/' + id, { until: (w) => DONE.includes(w.status), intervalMs: 5000 })
   const [draft, setDraft] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [copyEvidence, setCopyEvidence] = useState([])
 
   const fromServer = server && { id: server.id, title: server.title, description: server.description, agenda: server.agenda, host: server.host, startAt: toInput(server.startAt), durationMin: server.durationMin, capacity: server.capacity }
   const view = server ? (draft?.id === server.id ? draft : fromServer) : null
@@ -55,7 +57,8 @@ export default function WebinarDetail() {
     try {
       const r = await api('/api/webinars/draft-copy', { method: 'POST', body: JSON.stringify({ topic: view.title }) })
       edit({ description: r.description, agenda: r.agenda })
-      toast(`Written by ${r.draftedBy}. Review it, then save.`)
+      setCopyEvidence(r.evidence || [])
+      toast(`Prepared with ${r.draftedBy}. Review it, then save.`)
     } catch (e) {
       toast(e.message)
     } finally {
@@ -148,6 +151,7 @@ export default function WebinarDetail() {
                 ) : null}
               </div>
             </section>
+            <EvidenceList items={server.evidence} />
 
             {server.status !== 'draft' ? (
               <section className="card wb-sec">
@@ -185,7 +189,7 @@ export default function WebinarDetail() {
                   <label htmlFor="wd-desc" style={{ margin: 0 }}>DESCRIPTION</label>
                   {editable ? (
                     <button className="btn small" disabled={busy || !view.title.trim()} onClick={writeCopy}>
-                      <Icon name="spark" /> Write with AI
+                      <Icon name="spark" /> Fill safe template
                     </button>
                   ) : null}
                 </div>
@@ -195,6 +199,7 @@ export default function WebinarDetail() {
                 <label htmlFor="wd-agenda">AGENDA</label>
                 <textarea id="wd-agenda" value={view.agenda} disabled={!editable} maxLength={2000} onChange={set('agenda')} placeholder="- One line per item" />
               </div>
+              <EvidenceList items={copyEvidence.length ? copyEvidence : server.evidence} />
               <div className="wb-two">
                 <div className="wb-field">
                   <label htmlFor="wd-start">STARTS</label>

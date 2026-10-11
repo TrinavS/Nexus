@@ -17,6 +17,7 @@ a.nav-item.active {
 
 .timeline-step.failed .step-dot{background:#fdecea;border-color:#f0a8a0;color:#b42318}
 .timeline-step.skipped .step-name,.timeline-step.skipped .step-detail{color:#b8bdc7;text-decoration:line-through}
+.evidence-list{margin-top:7px;padding:7px 9px;border:1px solid #e9e7f5;border-radius:8px;background:#faf9ff;color:#606879;font-size:8px;line-height:1.5}.evidence-list>b{color:#6250b8;font-size:8px}.evidence-list ul{margin:4px 0 0;padding-left:13px}.evidence-list li{margin:3px 0}.evidence-list blockquote{margin:3px 0;padding-left:7px;border-left:2px solid #d8d1ff;color:#777f8e}.evidence-list small{display:block;color:#858b98;overflow-wrap:anywhere}
 .btn:disabled{opacity:.5;cursor:default}
 
 /* Execution traces and recovery actions */

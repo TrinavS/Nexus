@@ -231,7 +231,13 @@ def _loop(db, app, run):
         params = {k: definition.render(v, ctx) for k, v in ins["params"].items()}
         if act.policy_tool and pc not in ctx.get("approved_pcs", []):
             args = {k: _as_number(v) for k, v in params.items()}
-            decision = check(act.policy_tool, args, {"facts": {}, "input": {}}, settings.policy(db))
+            policy_ctx = {"facts": {}, "input": {}}
+            if ins["action"] == "email.send":
+                policy_ctx["external_message"] = {"to": params.get("to"), "subject": params.get("subject"), "body": params.get("body")}
+            elif ins["action"] == "inbox.reply":
+                conv = db.execute("SELECT customer_name FROM conversations WHERE id = ?", (params.get("conversation"),)).fetchone()
+                policy_ctx["external_message"] = {"to": conv["customer_name"] if conv else "the customer", "body": params.get("message")}
+            decision = check(act.policy_tool, args, policy_ctx, settings.policy(db))
             if decision:
                 _log(db, run_id, ins["id"], ins["name"], "action", "waiting", f"Needs approval: {decision.reason}", done=False)
                 _ask_approval(db, run, ins["name"], decision.description, decision.risk, decision.amount, ctx, pc, True, decision.context)

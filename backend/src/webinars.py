@@ -11,8 +11,6 @@ import secrets
 from datetime import datetime, timedelta
 
 from . import audit, billing, crm, events, marketing
-from .ai import llm
-from .ai.ollama import OllamaError
 from .timefmt import day_label, now_iso  # noqa: F401
 
 STATUSES = ("draft", "scheduled", "live", "completed", "cancelled")
@@ -110,31 +108,15 @@ def _clean(db, body, partial):
 # --- drafting -----------------------------------------------------------------------------------
 
 def draft_copy(db, topic):
-    """A description and agenda for the registration page. Written by the model, with a plain fallback."""
-    guide = "\n\n".join(f"{r['name']}:\n{r['content']}" for r in db.execute(
-        "SELECT name, content FROM knowledge_sources WHERE name IN ('Brand voice guide', 'Sales playbook')") if r["content"])
-    schema = {"type": "object", "properties": {"description": {"type": "string"}, "agenda": {"type": "string"}}, "required": ["description", "agenda"]}
-    try:
-        out = llm.chat_json(
-            [
-                {"role": "system", "content": "You write webinar registration page copy. Follow this guidance exactly:\n\n" + guide},
-                {"role": "user", "content": f"Webinar topic: {topic}\nWrite a description (under 70 words, plain and specific, no hype) and an agenda of 3 to 5 short lines, "
-                                            "one per line, each starting with '- '. Do not invent speaker names, statistics or customer names."},
-            ],
-            schema,
-        )
-        description, agenda = str(out.get("description", "")).strip(), str(out.get("agenda", "")).strip()
-        if not description or not agenda or len(description) > 1500 or len(agenda) > 1500:
-            raise OllamaError("unusable copy")
-        return description, agenda, llm.model_name()
-    except OllamaError:
-        return (f"A practical session on {topic}. We cover what it is, how teams use it, and what to do next. Bring your questions.",
-                f"- Welcome and why {topic} matters\n- A walkthrough with examples\n- Live questions and answers", "built-in template")
+    """Use neutral copy that makes no claims about the requested topic."""
+    return ("This is a draft description. Add verified details about the session and have the host review it before publishing.",
+            "- Welcome\n- Session discussion\n- Questions and next steps", "built-in safe template")
 
 
 # --- lifecycle ----------------------------------------------------------------------------------
 
 def create(db, body, user, origin_task_id=None):
+    from .ai.evidence import display_fields, encode
     values = _clean(db, body, partial=False)
     billing.enforce(db, "webinars")
     now = now_iso()
@@ -142,6 +124,7 @@ def create(db, body, user, origin_task_id=None):
         "INSERT INTO webinars (slug, title, description, agenda, host, start_at, duration_min, capacity, created_by, created_at, updated_at, origin_task_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
         (_slug(db, values["title"]), values["title"], values["description"], values["agenda"], values["host"] or user, values["start_at"],
          values["duration_min"], values["capacity"], user, now, now, origin_task_id))
+    db.execute("UPDATE webinars SET evidence_json = ? WHERE id = ?", (encode([display_fields("webinar_brief", cur.lastrowid, values["title"], {"title": values["title"], "description": values["description"], "agenda": values["agenda"]})]), cur.lastrowid))
     db.commit()
     audit.log(db, user, "Webinars", "Webinar created", values["title"], "Success", f"{day_label(values['start_at'])} · up to {values['capacity']} attendees", "calendar", None, "action")
     return cur.lastrowid
@@ -156,6 +139,10 @@ def update(db, w, body, user):
     if "capacity" in values and values["capacity"] < _seats(db, w["id"]):
         raise WebinarError(f"{_seats(db, w['id'])} people already hold a seat, so the capacity can't go below that.", 409)
     values["updated_at"] = now_iso()
+    if any(key in values for key in ("title", "description", "agenda")):
+        from .ai.evidence import display_fields, encode
+        snapshot = {key: values.get(key, w[key]) for key in ("title", "description", "agenda")}
+        values["evidence_json"] = encode([display_fields("webinar_draft", w["id"], snapshot["title"], snapshot)])
     db.execute(f"UPDATE webinars SET {', '.join(f'{k} = ?' for k in values)} WHERE id = ?", [*values.values(), w["id"]])
     db.commit()
     if "capacity" in values or "start_at" in values:

@@ -9,6 +9,7 @@ from ..ai.agent import SAFE_RETRY_TOOLS, retry_task, start_task
 from ..db import get_db
 from ..ids import next_task_id
 from ..timefmt import clock_label, clock_seconds, day_label, now_iso
+from ..ai.evidence import decode as decode_evidence
 
 tasks_bp = Blueprint("tasks", __name__, url_prefix="/api/tasks")
 
@@ -93,7 +94,7 @@ def get_task(task_id):
                      "percent": round(row["done_steps"] * 100 / row["total_steps"]) if row["total_steps"] else 0},
         "retryAvailable": retry_available,
         "rollbackOptions": _rollback_options(db, row),
-        "messages": [{"role": m["role"], "content": m["content"], "time": clock_label(m["created_at"])} for m in messages],
+        "messages": [{"role": m["role"], "content": m["content"], "time": clock_label(m["created_at"]), "evidence": decode_evidence(m["evidence_json"])} for m in messages],
         "steps": [
             {
                 "id": s["id"],
@@ -105,10 +106,34 @@ def get_task(task_id):
                 "startedAt": clock_seconds(s["started_at"]) if s["started_at"] else None,
                 "finishedAt": clock_seconds(s["finished_at"]) if s["finished_at"] else None,
                 "time": clock_seconds(s["at"]) if s["at"] else ("Waiting" if s["state"] == "live" else "Pending"),
+                "evidence": decode_evidence(s["evidence_json"]),
             }
             for s in steps
         ],
     }
+
+
+@tasks_bp.post("/<task_id>/reply")
+def reply_to_task(task_id):
+    text = ((request.get_json(silent=True) or {}).get("text") or "").strip()
+    if not text:
+        abort(400, "Provide the requested clarification.")
+    if len(text) > 1000:
+        abort(400, "Keep the reply under 1,000 characters.")
+    db = get_db()
+    row = db.execute("SELECT status FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    if row is None:
+        abort(404, "Task not found")
+    if row["status"] != "Awaiting input":
+        abort(409, "This task is not waiting for input.")
+    now = now_iso()
+    if not db.execute("UPDATE tasks SET status = 'In Progress', updated_at = ? WHERE id = ? AND status = 'Awaiting input'", (now, task_id)).rowcount:
+        abort(409, "This task is no longer waiting for input.")
+    db.execute("INSERT INTO task_messages (task_id, role, content, created_at) VALUES (?,?,?,?)", (task_id, "user", text, now))
+    db.commit()
+    audit.log(db, current_app.config["CURRENT_USER"], "Nexus", "Task clarification received", task_id, "Success", text[:200], "send", task_id, "system")
+    start_task(current_app._get_current_object(), task_id)
+    return get_task(task_id), 202
 
 
 def _rollback_options(db, task):
