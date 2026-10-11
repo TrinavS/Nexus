@@ -148,7 +148,7 @@ def get_invoice(args, ctx, db):
     if row:
         ctx["invoice"] = {"id": row["number"], "customer": row["customer"], "amount": row["amount_cents"] / 100, "status": row["status"].capitalize(),
                           "note": f"Issued by {row['created_by']} on {day_label(row['created_at'])}."}
-    return f"{row['number']} · {row['customer']} · ₹{row['amount_cents'] / 100:,.2f} · {row['status'].capitalize()}"
+        return f"{row['number']} · {row['customer']} · ₹{row['amount_cents'] / 100:,.2f} · {row['status'].capitalize()}"
     inv = INVOICES.get(number)
     if inv is None:
         raise ValueError(f"Invoice {args.get('invoice_id') or '(none given)'} was not found in billing.")

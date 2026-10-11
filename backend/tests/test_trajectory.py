@@ -1,12 +1,12 @@
 """Revenue & lead-pipeline trajectory.
 Run: venv/bin/python -m unittest discover -s backend/tests -t ."""
 import os
-import sqlite3
 import tempfile
 import unittest
 from datetime import datetime, timedelta
 
 from backend.app import create_app
+from backend.tests import dbhelp
 
 CFG = {"OLLAMA_HOST": "http://127.0.0.1:9", "OLLAMA_TIMEOUT": 1, "STEP_DELAY": 0, "BILLING_ENFORCE": False, "MARKETING_SIMULATE_ENGAGEMENT": False,
        "PUBLIC_RATE_LIMIT_PER_MIN": 1000, "OLLAMA_WARMUP": False}
@@ -38,7 +38,7 @@ class Trajectory(unittest.TestCase):
         self.dir.cleanup()
 
     def sql(self, query, *args):
-        db = sqlite3.connect(self.path)
+        db = dbhelp.connect(self.path)
         try:
             cur = db.execute(query, args)
             db.commit()

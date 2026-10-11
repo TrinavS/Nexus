@@ -1,6 +1,6 @@
 """Shared helpers for human team tasks and their notifications."""
 import re
-import sqlite3
+from .db import IntegrityError
 
 from . import notify
 from .timefmt import now_iso
@@ -66,7 +66,7 @@ def create_task(db, *, title, description="", priority="medium", due_at=None, as
             "VALUES (?,?, 'todo', ?,?,?,?,?,?,?,?,?)",
             (title, description, priority, due_at, assignee_id, contact_id, str(created_by)[:100], str(source)[:100], now, now, action_id),
         )
-    except sqlite3.IntegrityError:
+    except IntegrityError:
         if action_id:
             db.rollback()
             existing = db.execute("SELECT id FROM team_tasks WHERE action_id = ?", (action_id,)).fetchone()

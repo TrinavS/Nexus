@@ -1,3 +1,4 @@
+import os
 import threading
 
 from flask import Flask, jsonify
@@ -31,11 +32,28 @@ from .src.routes.team import team_bp
 from .src.routes.recovery import recovery_bp
 
 
+def _choose_database(app, overrides):
+    """SQLite unless PostgreSQL is asked for. A caller that passes its own DATABASE_PATH (the tests) always gets that SQLite file,
+    unless NEXUS_TEST_PG names a scratch server, so a developer's DATABASE_URL can never be hit by a test run."""
+    from .src import pg
+
+    explicit_path = bool(overrides and "DATABASE_PATH" in overrides)
+    test_url = os.getenv("NEXUS_TEST_PG", "")
+    if explicit_path:
+        if test_url:
+            app.config.update(DB_BACKEND="postgres", DATABASE_URL=test_url, DB_SCHEMA=pg.schema_for(app.config["DATABASE_PATH"]))
+        else:
+            app.config["DB_BACKEND"] = "sqlite"
+    if app.config["DB_BACKEND"] == "postgres" and not app.config["DATABASE_URL"]:
+        raise RuntimeError("DB_BACKEND=postgres needs DATABASE_URL (set it in .env).")
+
+
 def create_app(config=None):
     app = Flask(__name__)
     app.config.from_object(Config)
     if config:
         app.config.update(config)
+    _choose_database(app, config)
 
     CORS(app, resources={r"/api/*": {"origins": app.config["CORS_ORIGINS"]}})
     init_db(app)

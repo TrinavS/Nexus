@@ -10,6 +10,7 @@ from backend.app import create_app
 CFG = {"OLLAMA_HOST": "http://127.0.0.1:9", "OLLAMA_TIMEOUT": 1, "OLLAMA_WARMUP": False}
 
 
+@unittest.skipIf(os.environ.get("NEXUS_TEST_PG"), "repairs an old SQLite file; PostgreSQL databases are never in the old shapes")
 class CatalogueRepair(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()

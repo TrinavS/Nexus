@@ -1,13 +1,13 @@
 """Next-best-action recommendations and follow-up drafts.
 Run: venv/bin/python -m unittest discover -s backend/tests -t ."""
 import os
-import sqlite3
 import tempfile
 import unittest
 from datetime import datetime, timedelta
 from unittest import mock
 
 from backend.app import create_app
+from backend.tests import dbhelp
 from backend.src import nba_draft
 
 CFG = {"OLLAMA_HOST": "http://127.0.0.1:9", "OLLAMA_TIMEOUT": 1, "STEP_DELAY": 0, "BILLING_ENFORCE": False, "MARKETING_SIMULATE_ENGAGEMENT": False,
@@ -30,8 +30,7 @@ class Nba(unittest.TestCase):
 
     # --- helpers -------------------------------------------------------------------------------
     def sql(self, query, *args):
-        db = sqlite3.connect(self.path)
-        db.row_factory = sqlite3.Row
+        db = dbhelp.connect(self.path)
         try:
             rows = db.execute(query, args).fetchall()
             db.commit()

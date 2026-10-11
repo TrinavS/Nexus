@@ -67,9 +67,22 @@ def _alert(db, product_id, location_id):
         )
 
 
+def _nothing_to_backfill(db):
+    """True when every default warehouse exists and every product has a balance at every warehouse."""
+    have = {r[0] for r in db.execute("SELECT code FROM inventory_locations")}
+    if not {code for code, _, _ in DEFAULT_LOCATIONS} <= have:
+        return False
+    missing = db.execute(
+        "SELECT 1 FROM products p CROSS JOIN inventory_locations l LEFT JOIN inventory_balances b "
+        "ON b.product_id = p.id AND b.location_id = l.id WHERE b.product_id IS NULL LIMIT 1").fetchone()
+    return missing is None
+
+
 def ensure(db, commit=True):
     """Create starter warehouses and backfill balances while preserving existing catalog totals."""
     now = now_iso()
+    if _nothing_to_backfill(db):      # the common case, and every request runs this: one query instead of several per product
+        return
     db.executemany(
         "INSERT OR IGNORE INTO inventory_locations (code, name, address, created_at) VALUES (?,?,?,?)",
         [(code, name, address, now) for code, name, address in DEFAULT_LOCATIONS],

@@ -1,4 +1,4 @@
-import sqlite3
+from ..db import IntegrityError
 from datetime import datetime
 
 from flask import Blueprint, abort, current_app, request
@@ -85,7 +85,7 @@ def add_knowledge():
             "INSERT INTO knowledge_sources (name, status, description, icon, content) VALUES (?,?,?,?,?)",
             (name, f"Approved · Added {datetime.now().strftime('%b')} {datetime.now().day}", summary, "file", content),
         )
-    except sqlite3.IntegrityError:
+    except IntegrityError:
         abort(409, f"There is already a source called “{name}”.")
     db.commit()
     return _knowledge(db.execute("SELECT * FROM knowledge_sources WHERE id = ?", (cur.lastrowid,)).fetchone()), 201

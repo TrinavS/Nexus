@@ -3,6 +3,11 @@ from pathlib import Path
 
 from flask import current_app, g
 
+from . import pg
+
+# Catch this for "that row already exists / breaks a rule": it covers whichever database is in use.
+IntegrityError = (sqlite3.IntegrityError, pg.IntegrityError)
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS agents (
     id          INTEGER PRIMARY KEY,
@@ -808,8 +813,19 @@ def migrate(db):
                        "BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END")
 
 
+PG_PREFIX = "postgres-backend::"
+
+
+def pg_target(url, schema=None):
+    """The value stored in app.config['DATABASE_PATH'] when PostgreSQL is in use, so every `connect(...)` call site keeps working."""
+    return f"{PG_PREFIX}{schema or ''}::{url}"
+
+
 def connect(path):
     """Open a connection; also used by the background task runner, which has no request context."""
+    if str(path).startswith(PG_PREFIX):
+        schema, _, url = str(path)[len(PG_PREFIX):].partition("::")
+        return pg.connect(url, schema or None)
     db = sqlite3.connect(path, timeout=10)
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA foreign_keys = ON")
@@ -828,6 +844,25 @@ def close_db(_exc=None):
         db.close()
 
 
+def _prepare_postgres(db):
+    """Create the tables the first time, and again only when the schema text changes (each statement is a network round trip)."""
+    import hashlib
+
+    digest = hashlib.sha1(pg.translate_schema(SCHEMA).encode()).hexdigest()
+    try:
+        row = db.execute("SELECT value FROM meta WHERE key = 'schema_hash'").fetchone()
+    except Exception:
+        db.rollback()
+        row = None
+    if row is not None and row[0] == digest:
+        return
+    migrate(db)
+    db.executescript(SCHEMA)
+    db.execute("DELETE FROM meta WHERE key = 'schema_hash'")
+    db.execute("INSERT INTO meta (key, value) VALUES ('schema_hash', ?)", (digest,))
+    db.commit()
+
+
 def init_db(app):
     """Create tables and seed demo data on first run."""
     from .billing import ensure_subscription
@@ -835,14 +870,23 @@ def init_db(app):
     from .seed import (backfill_crm, backfill_inbox, backfill_knowledge, backfill_order_data, backfill_stage_history,
                        backfill_webhook_tokens, backfill_workflows, seed_if_empty)
 
-    path = Path(app.config["DATABASE_PATH"])
-    path.parent.mkdir(parents=True, exist_ok=True)
+    if app.config.get("DB_BACKEND") == "postgres":
+        url, schema = app.config["DATABASE_URL"], app.config.get("DB_SCHEMA") or ""
+        if schema:
+            pg.make_schema(url, schema)           # tests: a private, throwaway schema per app
+        app.config["DATABASE_PATH"] = pg_target(url, schema)
+    else:
+        path = Path(app.config["DATABASE_PATH"])
+        path.parent.mkdir(parents=True, exist_ok=True)
     app.teardown_appcontext(close_db)
     with app.app_context():
         db = get_db()
         db.execute("PRAGMA journal_mode = WAL")
-        migrate(db)
-        db.executescript(SCHEMA)
+        if app.config.get("DB_BACKEND") == "postgres":
+            _prepare_postgres(db)
+        else:
+            migrate(db)
+            db.executescript(SCHEMA)
         seed_if_empty(db, app.config["SEED_DEMO_DATA"])
         now = __import__("datetime").datetime.now().isoformat(timespec="seconds")
         current_user = app.config.get("CURRENT_USER", "Workspace admin")

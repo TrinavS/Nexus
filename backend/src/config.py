@@ -22,6 +22,10 @@ _load_dotenv(ROOT_DIR / ".env")
 class Config:
     PORT = int(os.getenv("PORT", "6050"))
     SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-change-me")
+    # "sqlite" (a local file, the default) or "postgres" (Supabase). Having DATABASE_URL set does not switch anything on by itself.
+    DB_BACKEND = os.getenv("DB_BACKEND", "sqlite").strip().lower()
+    DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+    DB_SCHEMA = os.getenv("DB_SCHEMA", "").strip()
     DATABASE_PATH = os.getenv("DATABASE_PATH", str(ROOT_DIR / "backend" / "data" / "nexus.db"))
     CORS_ORIGINS = [o.strip() for o in os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",") if o.strip()]
 

@@ -1,7 +1,7 @@
 """Evidence-based detection and recovery actions for neglected CRM leads."""
 import json
 import re
-import sqlite3
+from .db import IntegrityError
 from datetime import datetime, timedelta
 
 from . import audit
@@ -114,10 +114,10 @@ def _evidence_maps(db):
         OPEN_TASK_STATUSES,
     ).fetchall()
     unique_names = {row["name"].casefold() for row in db.execute(
-        "SELECT name FROM contacts GROUP BY name COLLATE NOCASE HAVING COUNT(*)=1"
+        "SELECT MIN(name) AS name FROM contacts GROUP BY name COLLATE NOCASE HAVING COUNT(*)=1"
     )}
     unique_companies = {row["company"].casefold() for row in db.execute(
-        "SELECT company FROM contacts WHERE company != '' GROUP BY company COLLATE NOCASE HAVING COUNT(*)=1"
+        "SELECT MIN(company) AS company FROM contacts WHERE company != '' GROUP BY company COLLATE NOCASE HAVING COUNT(*)=1"
     )}
     return activity, open_conversations, tasks, unique_names, unique_companies
 
@@ -309,7 +309,7 @@ def create_followup_task(db, contact_id, actor):
                               source="Forgotten lead recovery", contact_id=contact_id)
     except ValueError as exc:
         raise RecoveryError(str(exc)) from None
-    except sqlite3.IntegrityError:
+    except IntegrityError:
         raise RecoveryError("An open recovery task was just created for this lead.", 409) from None
     set_status(db, contact_id, "reviewed", actor, "Follow-up task created from the recovery queue.")
     return {"taskId": task_id, "contactId": contact_id, "status": "reviewed"}

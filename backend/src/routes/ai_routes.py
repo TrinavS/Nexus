@@ -44,6 +44,7 @@ def capabilities():
             "approval": _approval_rule(name, policy),
             "available": off is None, "unavailableReason": connectors.off_message(off) if off else "",
         })
-    order = ["CRM", "Billing", "Marketing", "Webinars", "Inbox", "Approvals", "Calendar", "Procurement", "Team tasks", "General"]
-    out.sort(key=lambda c: (order.index(c["module"]), c["kind"] != "read", c["tool"]))
+    order = ["CRM", "Billing", "Marketing", "Webinars", "Inbox", "Inventory", "Approvals", "Calendar", "Procurement", "Team tasks", "General"]
+    rank = {m: i for i, m in enumerate(order)}   # a module not listed sorts last instead of crashing the endpoint
+    out.sort(key=lambda c: (rank.get(c["module"], len(order)), c["kind"] != "read", c["tool"]))
     return {"capabilities": out}

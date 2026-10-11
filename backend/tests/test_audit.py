@@ -1,11 +1,11 @@
 """Audit trail. Run: venv/bin/python -m unittest discover -s backend/tests -t ."""
 import os
-import sqlite3
 import tempfile
 import time
 import unittest
 
 from backend.app import create_app
+from backend.tests import dbhelp
 
 
 class Audit(unittest.TestCase):
@@ -58,10 +58,10 @@ class Audit(unittest.TestCase):
         self.assertIn("Vendor directory timed out", lines[1])
 
     def test_database_refuses_edits_and_deletes(self):
-        db = sqlite3.connect(self.path)
-        with self.assertRaisesRegex(sqlite3.DatabaseError, "append-only"):
+        db = dbhelp.connect(self.path)
+        with self.assertRaisesRegex(dbhelp.DatabaseError, "append-only"):
             db.execute("UPDATE audit_log SET result = 'Success'")
-        with self.assertRaisesRegex(sqlite3.DatabaseError, "append-only"):
+        with self.assertRaisesRegex(dbhelp.DatabaseError, "append-only"):
             db.execute("DELETE FROM audit_log")
         db.close()
 

@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from backend.app import create_app
-from backend.src.db import connect
+from backend.tests.dbhelp import connect
 
 CFG = {"OLLAMA_HOST": "http://127.0.0.1:9", "OLLAMA_TIMEOUT": 1, "STEP_DELAY": 0, "OLLAMA_WARMUP": False, "BILLING_ENFORCE": False, "MARKETING_SIMULATE_ENGAGEMENT": False,
        "WORKFLOW_SYNC": True, "WORKFLOW_SCHEDULER": False, "INBOX_AI_AUTO": False}

@@ -1,5 +1,5 @@
 from datetime import date, datetime, timedelta
-import sqlite3
+from ..db import IntegrityError
 
 from flask import Blueprint, abort, current_app, request
 
@@ -160,7 +160,7 @@ def add_member():
     try:
         cur = db.execute("INSERT INTO team_members (name, email, role, created_at) VALUES (?,?,?,?)", (name, email, role, now_iso()))
         db.commit()
-    except sqlite3.IntegrityError:
+    except IntegrityError:
         abort(409, "That team member already exists.")
     return {"member": {"id": cur.lastrowid, "name": name, "email": email, "role": role, "active": True}}, 201
 
@@ -182,7 +182,7 @@ def update_member(member_id):
     try:
         db.execute("UPDATE team_members SET name = ?, email = ?, role = ?, active = ? WHERE id = ?", (name, email, role, active, member_id))
         db.commit()
-    except sqlite3.IntegrityError:
+    except IntegrityError:
         abort(409, "That team member already exists.")
     return {"member": {"id": member_id, "name": name, "email": email, "role": role, "active": bool(active)}}
 
@@ -247,7 +247,7 @@ def update_task(task_id):
         db.execute("UPDATE team_tasks SET title = ?, description = ?, status = ?, priority = ?, due_at = ?, assignee_id = ?, "
                    "updated_at = ?, completed_at = ? WHERE id = ?",
                    (title, description, status, priority, due_at, assignee_id, now_iso(), completed_at, task_id))
-    except sqlite3.IntegrityError:
+    except IntegrityError:
         abort(409, "An open recovery follow-up task already exists for this lead.")
     db.commit()
     if assignee_id and assignee_id != current["assignee_id"]:
