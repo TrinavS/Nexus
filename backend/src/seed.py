@@ -9,7 +9,6 @@ from datetime import datetime, timedelta
 import random
 import secrets
 
-from .ai.tools import INVOICES
 from . import audit
 from .workflows.templates import LEAD_QUALIFICATION
 
@@ -78,7 +77,8 @@ PLANS = {
                 {"name": "Issue refund", "detail": "Refund the duplicate payment", "tool": "issue_refund", "args": {"invoice_id": "INV-2084", "amount": 2480.0}},
             ],
         },
-        {"approved": [], "awaiting": 1, "invoice": INVOICES["INV-2084"]},
+        {"approved": [], "awaiting": 1, "invoice": {"id": "INV-2084", "customer": "Northstar Studio", "amount": 2480.0, "status": "Issued",
+                                                           "note": "Two charges matched to the same invoice. Customer account verified in the demo CRM."}},
     ),
 }
 
@@ -280,6 +280,18 @@ def backfill_crm(db):
     db.execute("INSERT INTO meta (key, value) VALUES ('crm_sample_seeded', '1')")
     db.execute("UPDATE integrations SET description = ?, status = ? WHERE name = 'CRM'",
                ("Contacts, pipeline and notes. Agents and workflows read from it and write back to it.", "Built in · see the CRM tab"))
+
+
+def backfill_demo_invoices(db):
+    """Make the sample billing items actual persisted workspace rows, not tool-side fake facts."""
+    contacts = {r["company"]: r["id"] for r in db.execute("SELECT id, company FROM contacts")}
+    for number, customer, amount, description, day in (
+        ("INV-2084", "Northstar Studio", 248000, "Two charges matched to the same invoice. Customer account verified in the demo CRM.", 3),
+        ("INV-2071", "Juniper Labs", 64000, "Single payment on record.", 7),
+    ):
+        db.execute("INSERT OR IGNORE INTO customer_invoices (number, customer, contact_id, amount_cents, description, status, created_by, created_at) "
+                   "VALUES (?,?,?,?,?,'issued','Demo workspace',?)",
+                   (number, customer, contacts.get(customer), amount, description, _at(day, 12, 0)))
 
 
 # Product catalog used by the predictive demand forecast. Always present; the orders that give it history are demo-only.

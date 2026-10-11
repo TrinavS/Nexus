@@ -5,6 +5,7 @@ import { useToast } from '../../context/toast'
 import { useApi } from '../../hooks/useApi'
 import { MODULE_ICON, TRIGGER_ICON } from '../automation/flowTree'
 import { TYPES } from './nodeTypes'
+import EvidenceList from '../ui/EvidenceList'
 
 const tone = { approval: 'o', condition: 'o', action: 'g', trigger: 'b' }
 
@@ -134,6 +135,7 @@ export default function NewWorkflowModal({ onClose, onCreated }) {
                 <Icon name={TRIGGER_ICON[draft.definition.trigger.type]} size={11} /> <b>{draft.triggerLabel}</b>
               </div>
               <Outline steps={draft.definition.steps} />
+              <EvidenceList items={draft.evidence} />
               {draft.notes.length ? (
                 <ul className="au-notes">
                   {draft.notes.map((n) => (
@@ -143,7 +145,7 @@ export default function NewWorkflowModal({ onClose, onCreated }) {
               ) : null}
               <div className="au-ai-foot">
                 <span className="crm-sub">Review it first: it is created as a Draft and you can change every step.</span>
-                <button className="btn primary small" disabled={busy || !draft.name.trim()} onClick={() => create({ name: draft.name, description: draft.description, definition: draft.definition })}>
+                <button className="btn primary small" disabled={busy || !draft.name.trim()} onClick={() => create({ name: draft.name, description: draft.description, definition: draft.definition, sourcePrompt: prompt })}>
                   <Icon name="check" /> Create as a draft
                 </button>
               </div>

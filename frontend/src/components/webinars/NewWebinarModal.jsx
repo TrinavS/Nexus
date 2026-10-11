@@ -66,7 +66,7 @@ export default function NewWebinarModal({ attendeeCap, onClose, onCreated }) {
           </div>
         </div>
         <label className="config-toggle" style={{ marginTop: 16, cursor: 'pointer' }}>
-          <span>Write the description and agenda for me (you can edit them)</span>
+          <span>Fill the description and agenda with a safe topic template (you can edit them)</span>
           <input type="checkbox" checked={ai} onChange={(e) => setAi(e.target.checked)} />
         </label>
         <div className="modal-actions">
@@ -74,7 +74,7 @@ export default function NewWebinarModal({ attendeeCap, onClose, onCreated }) {
             Cancel
           </button>
           <button className="btn primary" disabled={busy || !f.title.trim()} onClick={create}>
-            {busy ? (ai ? 'Writing the page… this can take a minute' : 'Creating…') : 'Create draft'}
+            {busy ? (ai ? 'Preparing safe template…' : 'Creating…') : 'Create draft'}
           </button>
         </div>
       </section>

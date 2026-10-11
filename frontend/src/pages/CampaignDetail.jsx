@@ -10,6 +10,7 @@ import { STATUS_LABEL, pct } from '../components/marketing/marketingFormat'
 import { useToast } from '../context/toast'
 import { useApi } from '../hooks/useApi'
 import { useAudiencePreview } from '../hooks/useAudiencePreview'
+import EvidenceList from '../components/ui/EvidenceList'
 
 const refresh = () => window.dispatchEvent(new Event('nexus:changed'))
 const LIVE = ['running', 'pending_approval']
@@ -142,6 +143,7 @@ export default function CampaignDetail() {
                 ) : null}
               </div>
             </section>
+            <EvidenceList items={server.evidence} />
 
             {s.sent > 0 || !editable ? (
               <section className="card mk-sec">
@@ -189,7 +191,7 @@ export default function CampaignDetail() {
               </p>
               {editable ? (
                 <div className="mk-field" style={{ marginTop: 0, marginBottom: 14 }}>
-                  <label htmlFor="mk-goal-edit">GOAL (USED WHEN YOU REWRITE WITH AI)</label>
+                  <label htmlFor="mk-goal-edit">CAMPAIGN GOAL (USED BY SAFE TEMPLATES)</label>
                   <input id="mk-goal-edit" value={view.goal} maxLength={300} onChange={(e) => edit({ goal: e.target.value })} />
                 </div>
               ) : null}

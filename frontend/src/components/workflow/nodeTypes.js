@@ -67,7 +67,7 @@ export function summary(node) {
     case 'approval':
       return c.required ? 'Pauses for a manager' : 'Switched off · step is left out'
     default:
-      return 'Sends the AI-written reply (demo mode)'
+      return 'Sends the reviewed safe-template reply (demo mode)'
   }
 }
 

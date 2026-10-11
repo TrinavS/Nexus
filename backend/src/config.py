@@ -30,8 +30,11 @@ class Config:
     CORS_ORIGINS = [o.strip() for o in os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",") if o.strip()]
 
     # Local LLM (used from step 3 onward)
+    AI_PROVIDER = os.getenv("AI_PROVIDER", "ollama").strip().lower()
     OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
     OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:7b")
+    GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+    GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash").strip()
 
     # Create demo tasks/approvals/audit events on first run (workspace config is always created)
     SEED_DEMO_DATA = os.getenv("SEED_DEMO_DATA", "0") == "1"

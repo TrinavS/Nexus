@@ -7,6 +7,7 @@ from ..auth import user_name
 from .. import billing, marketing, webinars
 from ..db import get_db
 from ..timefmt import ago, day_label
+from ..ai.evidence import decode as decode_evidence
 
 webinars_bp = Blueprint("webinars", __name__, url_prefix="/api/webinars")
 public_bp = Blueprint("public_webinars", __name__, url_prefix="/api/public/webinars")
@@ -42,6 +43,7 @@ def _serialize(w, db, detail=False):
         "startAt": w["start_at"], "start": day_label(w["start_at"]), "durationMin": w["duration_min"], "capacity": w["capacity"], "status": w["status"],
         "createdBy": w["created_by"], "publicUrl": webinars.public_link(w, pub), "joinLink": webinars.join_link(w),
         "stats": webinars.stats(db, w), "startPassed": w["status"] == "scheduled" and w["start_at"] < webinars.now_iso(),
+        "evidence": decode_evidence(w["evidence_json"]),
     }
     if detail:
         out["emails"] = [{"id": e["id"], "kind": e["kind"], "to": e["name"], "subject": e["subject"], "ago": ago(e["sent_at"])}
@@ -145,7 +147,9 @@ def draft_copy():
     if not topic or len(topic) > 200:
         abort(400, "Say what the webinar is about (200 characters or fewer).")
     description, agenda, by = webinars.draft_copy(get_db(), topic)
-    return {"description": description, "agenda": agenda, "draftedBy": by}
+    from ..ai.evidence import display_fields
+    return {"description": description, "agenda": agenda, "draftedBy": by,
+            "evidence": [display_fields("webinar_brief", "draft-request", "Webinar topic", {"topic": topic})]}
 
 
 @webinars_bp.get("/<int:webinar_id>/registrants")

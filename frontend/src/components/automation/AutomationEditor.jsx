@@ -4,6 +4,7 @@ import { api } from '../../api'
 import Icon from '../../icons/Icon'
 import { useToast } from '../../context/toast'
 import { useApi } from '../../hooks/useApi'
+import EvidenceList from '../ui/EvidenceList'
 import FlowBuilder from './FlowBuilder'
 import { RunDrawer, RunRows } from './RunLog'
 import StepInspector from './StepInspector'
@@ -201,6 +202,7 @@ export default function AutomationEditor({ wf, onChanged, onDirty, onSwitch }) {
           {dirty ? <span className="wf-unsaved">● Unsaved changes</span> : null}
         </div>
       </section>
+      <EvidenceList items={wf.evidence} />
 
       <div className="wf-tabs" role="tablist">
         {[['design', 'Design'], ['runs', 'Runs'], ['trigger', 'Trigger']].map(([id, label]) => (

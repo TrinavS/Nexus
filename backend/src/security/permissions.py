@@ -59,6 +59,11 @@ def check(tool, args, ctx, policy=None):
     discount_limit, invoice_limit = policy["discount_limit_pct"], policy["invoice_review_threshold"]
     if tool == "send_emails":
         n = len(ctx.get("drafts", []))
+        if ctx.get("external_message"):
+            msg = ctx["external_message"]
+            return Decision("Medium", "Customer-facing message requires manager review",
+                            f"Send a customer-facing message to <strong>{escape(str(msg.get('to') or 'the customer'))}</strong>.",
+                            "External message", f"Subject: {escape(str(msg.get('subject') or ''))}\nDraft: {escape(str(msg.get('body') or '')[:1000])}")
         return Decision(
             "Medium",
             "External email needs manager review before sending",
@@ -83,22 +88,20 @@ def check(tool, args, ctx, policy=None):
 
     if tool == "send_discount_offer":
         pct = args.get("discount_pct") or 0
-        if pct > discount_limit:
-            account = escape(str(args.get("customer") or "the account"))
-            return Decision(
-                "High",
-                f"Discount exceeds the configured {discount_limit:g}% limit",
-                f"Send a discounted offer to <strong>{account}</strong> at {pct:g}% below list price.",
-                f"{pct:g}% off",
-                f"Discount exceeds the configured {discount_limit:g}% limit.",
-            )
+        account = escape(str(args.get("customer") or "the account"))
+        reason = (f"Discount exceeds the configured {discount_limit:g}% limit; " if pct > discount_limit else "") + "AI-prepared customer-facing offer requires manager review."
+        return Decision(
+            "High" if pct > discount_limit else "Medium", reason,
+            f"Review the proposed {pct:g}% offer for <strong>{account}</strong>.",
+            f"{pct:g}% off", reason + " The current demo tool does not send an external message.",
+        )
 
     if tool in ("manager_review", "send_reply"):
         facts = ctx.get("facts", {})
         pct = facts.get("discount_pct") or 0
         # manager_review always pauses. send_reply is a backstop: even if a workflow was edited to drop the
         # review node, a discount over the limit can't be sent unless a manager has reviewed this run.
-        if tool == "manager_review" or (pct > discount_limit and not ctx.get("reviewed")):
+        if tool == "manager_review" or (tool == "send_reply" and not ctx.get("reviewed")):
             company = escape(str(ctx.get("input", {}).get("company", "the customer")))
             price = facts.get("annual_price")
             reply = ctx.get("reply") or {}

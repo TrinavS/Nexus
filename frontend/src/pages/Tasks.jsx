@@ -7,7 +7,7 @@ import DemoBanner from '../components/ui/DemoBanner'
 import { useDrawer } from '../context/drawer'
 import { useApi } from '../hooks/useApi'
 
-const statuses = ['All statuses', 'In Progress', 'Completed', 'Awaiting review', 'Awaiting approval', 'Rejected', 'Failed']
+const statuses = ['All statuses', 'In Progress', 'Completed', 'Awaiting input', 'Awaiting review', 'Awaiting approval', 'Rejected', 'Failed']
 
 export default function Tasks() {
   const { data: agentList } = useApi('/api/agents')

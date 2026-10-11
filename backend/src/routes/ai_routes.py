@@ -1,7 +1,7 @@
-from flask import Blueprint, current_app
+from flask import Blueprint
 
 from .. import connectors, settings
-from ..ai.ollama import status
+from ..ai import llm
 from ..ai.tools import TOOLS
 from ..db import get_db
 from ..security.permissions import CHAT_TOOLS, MODULE_OF, READ_TOOLS
@@ -12,8 +12,8 @@ ai_bp = Blueprint("ai", __name__, url_prefix="/api/ai")
 
 @ai_bp.get("/status")
 def ai_status():
-    """Is Ollama reachable and is the configured model pulled?"""
-    return status(current_app.config["OLLAMA_HOST"], current_app.config["OLLAMA_MODEL"])
+    """Is the configured AI provider reachable and is its model available?"""
+    return llm.status()
 
 
 def _approval_rule(tool, p):

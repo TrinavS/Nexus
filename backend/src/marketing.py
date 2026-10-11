@@ -16,8 +16,6 @@ from datetime import datetime, timedelta
 from html import escape
 
 from . import audit, billing, connectors, crm
-from .ai import llm
-from .ai.ollama import OllamaError
 from .timefmt import now_iso
 
 ALLOWED_TAGS = ("first_name", "name", "company", "owner")
@@ -115,9 +113,9 @@ def audience(db, a):
 
 _DELAYS = [0, 3, 4, 7, 7]
 _FALLBACK = [
-    ("A quick idea for {company}", "Hi {first_name},\n\nI wanted to share something that could help {company}: {goal}.\n\nWould you be open to a short chat this week?\n\nThe Nexus team"),
-    ("Following up: {goal}", "Hi {first_name},\n\nJust following up on my note about {goal}. Happy to answer any questions.\n\nThe Nexus team"),
-    ("Last note from me, {first_name}", "Hi {first_name},\n\nThis is my last note on {goal}. If it isn't a priority for {company} right now, no problem. Just let me know.\n\nThe Nexus team"),
+    ("A quick note for {company}", "Hi {first_name},\n\nWould you be open to a short conversation this week?\n\nThe Nexus team"),
+    ("Following up with {company}", "Hi {first_name},\n\nI’m following up on my earlier email. Let me know if you have any questions.\n\nThe Nexus team"),
+    ("One last note, {first_name}", "Hi {first_name},\n\nThis is my last follow-up for now. If you’d like to continue the conversation, reply to this email.\n\nThe Nexus team"),
 ]
 
 
@@ -125,33 +123,13 @@ def _fallback_steps(goal, n):
     steps = []
     for i in range(n):
         subject, body = _FALLBACK[min(i, len(_FALLBACK) - 1)]
-        steps.append({"subject": subject.replace("{goal}", goal), "body": body.replace("{goal}", goal), "delayDays": _DELAYS[i]})
+        steps.append({"subject": subject, "body": body, "delayDays": _DELAYS[i]})
     return steps
 
 
 def draft_steps(db, goal, n):
-    """Ask the model for the whole sequence in one call; fall back to plain templates if it is unavailable or sloppy."""
-    guide = "\n\n".join(f"{r['name']}:\n{r['content']}" for r in db.execute(
-        "SELECT name, content FROM knowledge_sources WHERE name IN ('Brand voice guide', 'Sales playbook')") if r["content"])
-    schema = {"type": "object", "properties": {"emails": {"type": "array", "items": {"type": "object", "properties": {
-        "subject": {"type": "string"}, "body": {"type": "string"}}, "required": ["subject", "body"]}}}, "required": ["emails"]}
-    try:
-        out = llm.chat_json(
-            [
-                {"role": "system", "content": "You write short marketing emails. Follow this guidance exactly:\n\n" + guide},
-                {"role": "user", "content": f"Write a sequence of {n} email(s) for this goal: {goal}\n"
-                                            "Use these merge tags where natural: {first_name}, {company}. Use no other curly-brace tags. "
-                                            "Each body under 90 words, one clear call to action, sign off as in the brand guide. "
-                                            "Later emails should be gentler follow-ups, not repeats."},
-            ],
-            schema,
-        )
-        emails = out.get("emails", [])[:n]
-        if len(emails) != n:
-            raise OllamaError("wrong number of emails")
-        return validate_steps([{"subject": e.get("subject"), "body": e.get("body"), "delayDays": _DELAYS[i]} for i, e in enumerate(emails)]), llm.model_name()
-    except (OllamaError, MarketingError, AttributeError):
-        return validate_steps(_fallback_steps(goal, n)), "built-in template"
+    """Use only a deterministic template; arbitrary model copy cannot enter an external campaign."""
+    return validate_steps(_fallback_steps(goal, n)), "built-in template"
 
 
 def default_audience():
@@ -167,7 +145,8 @@ def get(db, campaign_id):
     return row
 
 
-def create(db, name, goal, steps, aud, user, origin_task_id=None, action_id=None):
+def create(db, name, goal, steps, aud, user, origin_task_id=None):
+    from .ai.evidence import display_fields, encode
     now = now_iso()
     if action_id:
         existing = db.execute("SELECT id FROM campaigns WHERE action_id = ?", (action_id,)).fetchone()
@@ -176,6 +155,7 @@ def create(db, name, goal, steps, aud, user, origin_task_id=None, action_id=None
     cur = db.execute(
         "INSERT INTO campaigns (name, goal, audience_json, steps_json, created_by, created_at, updated_at, origin_task_id, action_id) VALUES (?,?,?,?,?,?,?,?,?)",
         (name, goal, json.dumps(aud), json.dumps(steps), user, now, now, origin_task_id, action_id))
+    db.execute("UPDATE campaigns SET evidence_json = ? WHERE id = ?", (encode([display_fields("campaign_brief", cur.lastrowid, name, {"goal": goal, "audienceStages": aud["stages"]})]), cur.lastrowid))
     db.commit()
     audit.log(db, user, "Marketing", "Campaign created", name, "Success", f"{len(steps)} email(s) · goal: {goal[:120]}", "mail", None, "action")
     return cur.lastrowid
@@ -185,6 +165,13 @@ def update(db, campaign, fields, user):
     if campaign["status"] not in EDITABLE:
         raise MarketingError("Only a draft can be edited. Pause or cancel a running campaign instead.", 409)
     sets = {**fields, "updated_at": now_iso(), "review_note": ""}
+    if any(key in fields for key in ("goal", "name", "steps_json")):
+        from .ai.evidence import display_fields, encode
+        goal = fields.get("goal", campaign["goal"])
+        name = fields.get("name", campaign["name"])
+        steps = json.loads(fields.get("steps_json", campaign["steps_json"]))
+        sets["evidence_json"] = encode([display_fields("campaign_draft", campaign["id"], name,
+                                                         {"goal": goal, "emailCount": len(steps), "subjects": " | ".join(s["subject"] for s in steps)})])
     db.execute(f"UPDATE campaigns SET {', '.join(f'{k} = ?' for k in sets)} WHERE id = ?", [*sets.values(), campaign["id"]])
     db.commit()
 
