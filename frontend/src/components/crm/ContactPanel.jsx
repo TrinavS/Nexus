@@ -131,7 +131,7 @@ export default function ContactPanel({ id, stages, onClose }) {
                     <input id="c-plan" value={val('plan')} maxLength={40} onChange={set('plan')} placeholder="e.g. Growth" />
                   </div>
                   <div className="crm-field">
-                    <label htmlFor="c-price">Annual price ($)</label>
+                    <label htmlFor="c-price">Annual price (₹)</label>
                     <input id="c-price" type="number" min="0" value={val('annualPrice') ?? ''} onChange={set('annualPrice')} />
                   </div>
                   <div className="crm-field wide">

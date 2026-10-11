@@ -54,8 +54,8 @@ STEPS = {
     ],
     # (state, name, detail, at, plan_index) - NXS-2045 is a real paused task: approving APR-1048 runs the refund.
     "NXS-2045": [
-        ("done", "Retrieve invoice details", "INV-2084 · Northstar Studio · $2,480.00 · Paid (duplicate charge)", _at(0, 8, 41, 2), 0),
-        ("live", "Human approval", "Refund exceeds the $1,000.00 review threshold", None, None),
+        ("done", "Retrieve invoice details", "INV-2084 · Northstar Studio · ₹2,480.00 · Paid (duplicate charge)", _at(0, 8, 41, 2), 0),
+        ("live", "Human approval", "Refund exceeds the ₹1,000.00 review threshold", None, None),
         ("pending", "Issue refund", "", None, 1),
     ],
     "NXS-2044": [
@@ -85,13 +85,13 @@ APPROVALS = [
     (
         "APR-1048", "NXS-2045", "Sarah Chen", "SC", "Finance Agent",
         "Issue a refund to <strong>Northstar Studio</strong> for duplicate payment on invoice INV-2084.",
-        "$2,480.00", _at(0, 8, 41), "Medium",
+        "₹2,480.00", _at(0, 8, 41), "Medium",
         "Two charges matched to the same invoice. Customer account verified in the demo CRM.",
     ),
     (
         "APR-1045", None, "Maya Patel", "MP", "Sales Agent",
         "Send a discounted annual renewal offer to <strong>Juniper Labs</strong> at 22% below list price.",
-        "$8,640 / yr", _at(0, 8, 12), "High",
+        "₹8,640 / yr", _at(0, 8, 12), "High",
         "Discount exceeds the configured 15% limit. Draft and account history are available for review.",
     ),
 ]
@@ -104,7 +104,7 @@ AUDIT = [
     (_at(0, 9, 42, 15), "Sarah Chen", "Sales Agent", "Requested approval", "Outbound emails", "Pending", "Human review required before email delivery", "shield", "NXS-2048", "approval"),
     (_at(0, 8, 41, 0), "Sarah Chen", "Nexus", "Task created", "Refund request · INV-2084", "Success", "Refund the duplicate payment on INV-2084.", "send", "NXS-2045", "system"),
     (_at(0, 8, 41, 2), "Finance Agent", "Finance Agent", "Read invoice", "INV-2084", "Success", "Finance Agent accessed INV-2084 in demo billing", "file", "NXS-2045", "data"),
-    (_at(0, 8, 41, 4), "Finance Agent", "Finance Agent", "Requested approval", "Refund · INV-2084", "Pending", "Refund amount exceeds $1,000 review threshold", "shield", "NXS-2045", "approval"),
+    (_at(0, 8, 41, 4), "Finance Agent", "Finance Agent", "Requested approval", "Refund · INV-2084", "Pending", "Refund amount exceeds ₹1,000 review threshold", "shield", "NXS-2045", "approval"),
     (_at(1, 16, 32, 5), "Ava Thompson", "Nexus", "Task created", "Find suppliers for packaging", "Success", "Find suppliers for packaging.", "send", "NXS-2044", "system"),
     (_at(1, 16, 32, 20), "Procurement Agent", "Procurement Agent", "Supplier search", "Packaging vendors", "Failed", "Vendor directory timed out", "search", "NXS-2044", "data"),
 ]
@@ -134,7 +134,7 @@ MESSAGES = {
 
 OUTPUTS = {
     "NXS-2048": "9 personalized follow-up drafts are ready for review. 3 records were excluded based on the active conversation policy. Emails will not be sent until approved.",
-    "NXS-2045": "Duplicate payment of $2,480.00 found on INV-2084. A refund is prepared and waiting for manager approval.",
+    "NXS-2045": "Duplicate payment of ₹2,480.00 found on INV-2084. A refund is prepared and waiting for manager approval.",
 }
 
 KNOWLEDGE_CONTENT = {
@@ -145,10 +145,10 @@ KNOWLEDGE_CONTENT = {
         "All outbound email is reviewed by a manager before it is sent."
     ),
     "Refund & returns policy": (
-        "Refunds up to $1,000 can be issued automatically when the invoice shows a duplicate or failed charge. "
-        "Refunds above $1,000 need manager approval before any money moves. Refunds above $5,000 are high risk and are escalated. "
+        "Refunds up to ₹1,000 can be issued automatically when the invoice shows a duplicate or failed charge. "
+        "Refunds above ₹1,000 need manager approval before any money moves. Refunds above ₹5,000 are high risk and are escalated. "
         "Refunds are issued to the original payment method and are processed in Stripe test mode in this workspace. "
-        "Invoices over $5,000 are reviewed by a manager before they are issued."
+        "Invoices over ₹5,000 are reviewed by a manager before they are issued."
     ),
     "Brand voice guide": (
         "Nexus writes clear, warm and direct customer messages. Use the customer's first name, avoid jargon and exclamation marks, "

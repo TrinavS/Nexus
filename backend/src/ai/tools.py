@@ -41,9 +41,9 @@ INVOICES = {
 }
 
 VENDORS = [
-    ("PackRight Supplies", "Eco corrugated boxes", "$0.42 / unit", "5 days"),
-    ("GreenWrap Co.", "Recycled mailers", "$0.31 / unit", "7 days"),
-    ("BoxHub", "Custom-printed cartons", "$0.58 / unit", "10 days"),
+    ("PackRight Supplies", "Eco corrugated boxes", "₹0.42 / unit", "5 days"),
+    ("GreenWrap Co.", "Recycled mailers", "₹0.31 / unit", "7 days"),
+    ("BoxHub", "Custom-printed cartons", "₹0.58 / unit", "10 days"),
 ]
 
 
@@ -140,15 +140,15 @@ def get_invoice(args, ctx, db):
     if inv is None:
         raise ValueError(f"Invoice {args.get('invoice_id') or '(none given)'} was not found in the demo billing system.")
     ctx["invoice"] = inv
-    return f"{inv['id']} · {inv['customer']} · ${inv['amount']:,.2f} · {inv['status']}"
+    return f"{inv['id']} · {inv['customer']} · ₹{inv['amount']:,.2f} · {inv['status']}"
 
 
-@tool("issue_refund", "dollar", "Refund an invoice in Stripe test mode. args: invoice_id, amount. SENSITIVE above $1,000")
+@tool("issue_refund", "dollar", "Refund an invoice in Stripe test mode. args: invoice_id, amount. SENSITIVE above ₹1,000")
 def issue_refund(args, ctx, db):
     amount = args.get("amount") or ctx.get("invoice", {}).get("amount")
     if not amount:
         raise ValueError("No refund amount was given.")
-    return f"Refund of ${amount:,.2f} issued in Stripe test mode"
+    return f"Refund of ₹{amount:,.2f} issued in Stripe test mode"
 
 
 @tool("create_invoice", "dollar", "Create an invoice. args: customer, amount")
@@ -157,7 +157,7 @@ def create_invoice(args, ctx, db):
         raise ValueError("An invoice needs a customer and an amount.")
     number = f"INV-{random.randint(3000, 3999)}"
     ctx["created_invoice"] = {"id": number, "customer": args["customer"], "amount": args["amount"]}
-    return f"{number} created for {args['customer']} · ${args['amount']:,.2f} (demo billing)"
+    return f"{number} created for {args['customer']} · ₹{args['amount']:,.2f} (demo billing)"
 
 
 @tool("send_discount_offer", "mail", "Prepare and send a discounted renewal/sales offer to ONE account in a single step. args: customer, discount_pct. SENSITIVE above 15%")
@@ -293,7 +293,7 @@ def create_purchase_order_tool(args, ctx, db):
             raise ValueError("Each item needs product_id, quantity, and unit_cost")
     po = inventory.create_purchase_order(db, int(supplier_id), items, notes, "Procurement Agent")
     ctx["purchase_order"] = po
-    return f"Created {po['poNumber']} for supplier {supplier_id} · {len(items)} items · ${po['totalAmount']:,.2f}"
+    return f"Created {po['poNumber']} for supplier {supplier_id} · {len(items)} items · ₹{po['totalAmount']:,.2f}"
 
 
 @tool("receive_purchase_order", "inbox", "Record received items for a purchase order. args: po_id, receipts[{product_id, quantity_received}]")
@@ -331,7 +331,7 @@ def suggest_reorders_tool(args, ctx, db):
     lines = []
     for s in result["suggestions"]:
         sup = s["supplier"]
-        lines.append(f"{sup['name']} (lead time: {sup['leadTimeDays']}d): ${s['totalEstimatedCost']:,.2f} for {len(s['items'])} items")
+        lines.append(f"{sup['name']} (lead time: {sup['leadTimeDays']}d): ₹{s['totalEstimatedCost']:,.2f} for {len(s['items'])} items")
     return f"{result['message']}:\n" + "\n".join(lines)
 
 

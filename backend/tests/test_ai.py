@@ -51,12 +51,12 @@ class ChatAgent(Base):
         t = self.run_task("What is our refund limit?")                                # model offline -> keyword fallback
         self.assertEqual(t["agent"], "Nexus Agent")
         self.assertIn("Refund & returns policy", t["output"])
-        self.assertIn("$1,000", t["output"])
+        self.assertIn("₹1,000", t["output"])
 
     def test_question_is_answered_by_model_when_available(self):
-        with patch("backend.src.ai.llm.chat_text", return_value="Refunds above $1,000 need manager approval."):
+        with patch("backend.src.ai.llm.chat_text", return_value="Refunds above ₹1,000 need manager approval."):
             t = self.run_task("What is our refund limit?")
-        self.assertEqual(t["output"], "Refunds above $1,000 need manager approval.")
+        self.assertEqual(t["output"], "Refunds above ₹1,000 need manager approval.")
 
     def test_chat_tasks_do_not_inflate_agent_stats_or_appear_as_agents(self):
         self.run_task("Hello")

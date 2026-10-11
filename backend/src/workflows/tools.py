@@ -66,7 +66,7 @@ def lookup_customer(args, ctx, db):
     if created:
         return f"No CRM record for {inp['company']} · added as a new lead"
     if row["plan"] and price is not None:
-        return f"{row['company']} · {row['plan']} plan · ${int(price):,}/yr · owner {row['owner'] or 'unassigned'}"
+        return f"{row['company']} · {row['plan']} plan · ₹{int(price):,}/yr · owner {row['owner'] or 'unassigned'}"
     return f"{row['company']} · {row['stage']} · owner {row['owner'] or 'unassigned'} · no plan on record"
 
 

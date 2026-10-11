@@ -79,11 +79,11 @@ class Settings(Base):
         self.assertEqual(app2.test_client().get("/api/settings").get_json()["values"]["workspace_name"], "Acme Ops")
 
     def test_a_higher_refund_limit_lets_a_big_refund_through_unreviewed(self):
-        self.assertEqual(self.run_task("Refund invoice INV-2084")["status"], "Awaiting approval")      # $2,480 > $1,000
+        self.assertEqual(self.run_task("Refund invoice INV-2084")["status"], "Awaiting approval")      # ₹2,480 > ₹1,000
         self.put("/api/settings", refund_high_risk_threshold=20000, refund_review_threshold=3000)
         t = self.run_task("Refund invoice INV-2084")
         self.assertEqual(t["status"], "Completed")
-        self.assertIn("Refund of $2,480.00", t["output"])
+        self.assertIn("Refund of ₹2,480.00", t["output"])
 
     def test_the_high_risk_line_moves_too(self):
         self.put("/api/settings", refund_review_threshold=1000, refund_high_risk_threshold=2000)

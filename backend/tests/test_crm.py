@@ -162,7 +162,7 @@ class CrmConnections(CrmBase):
     def test_workflow_uses_the_contact_record_and_logs_to_it(self):
         t = self.run_workflow("Juniper Labs", "Could we get 10% off?", "priya@juniper.example")
         self.assertEqual(t["status"], "Completed")
-        self.assertIn("Juniper Labs · Growth plan · $8,640/yr · owner Maya Patel", t["steps"][1]["detail"])
+        self.assertIn("Juniper Labs · Growth plan · ₹8,640/yr · owner Maya Patel", t["steps"][1]["detail"])
         c = self.contact("Juniper Labs")
         acts = self.get(f"/api/crm/contacts/{c['id']}")["activities"]
         self.assertEqual([a["kind"] for a in acts[:2]], ["email", "inquiry"])

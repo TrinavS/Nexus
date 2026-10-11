@@ -45,7 +45,7 @@ class Approvals(unittest.TestCase):
         self.assertEqual((body["status"], body["decidedBy"], body["note"]), ("approved", "Sarah Chen", "Duplicate confirmed"))
         t = self.task("NXS-2045", {"Completed", "Failed"})
         self.assertEqual(t["status"], "Completed")
-        self.assertIn("Refund of $2,480.00", t["output"])
+        self.assertIn("Refund of ₹2,480.00", t["output"])
         self.assertEqual(self.counts(), {"pending": 1, "approved": 1, "rejected": 0})
         self.assertEqual(len(self.c.get("/api/approvals/?status=approved").get_json()["approvals"]), 1)
 

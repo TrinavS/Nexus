@@ -154,7 +154,7 @@ export default function Billing() {
                     <h3>{p.name}</h3>
                     <div className="tag">{p.tagline}</div>
                     <div className="bill-price">
-                      {price === 0 ? '$0' : usd(price)}
+                      {price === 0 ? '₹0' : usd(price)}
                       <small> / {interval === 'month' ? 'month' : 'year'}</small>
                     </div>
                     <div className="bill-sub">{interval === 'year' && price ? `${usd(Math.round(price / 12))} a month, billed yearly` : ''}</div>

@@ -62,7 +62,7 @@ class Workflows(unittest.TestCase):
         self.assertEqual(self.states(t), {"New customer inquiry": "done", "Retrieve CRM details": "done", "AI qualification": "done",
                                           "Discount exceeds 15%?": "done", "Manager approval": "skipped", "Send response": "done"})
         self.assertIn("condition not met", [s for s in t["steps"] if s["name"].startswith("Discount")][0]["detail"])
-        self.assertIn("Juniper Labs · Growth plan · $8,640/yr", t["steps"][1]["detail"])
+        self.assertIn("Juniper Labs · Growth plan · ₹8,640/yr", t["steps"][1]["detail"])
         self.assertEqual(self.c.get("/api/approvals/?status=pending").get_json()["counts"]["pending"], 2)   # only the seeded two
 
     def test_large_discount_pauses_on_the_approval_node_itself(self):
@@ -72,7 +72,7 @@ class Workflows(unittest.TestCase):
         self.assertNotIn("Human approval", self.states(t))
         self.assertEqual(self.states(t)["Send response"], "pending")
         apr = [a for a in self.c.get("/api/approvals/?status=pending").get_json()["approvals"] if a["taskId"] == t["id"]][0]
-        self.assertEqual((apr["risk"], apr["amount"]), ("High", "$8,640 / yr"))
+        self.assertEqual((apr["risk"], apr["amount"]), ("High", "₹8,640 / yr"))
         self.assertIn("Draft:", apr["context"])                            # reviewer sees what would be sent
 
     def test_approve_sends_reject_stops(self):

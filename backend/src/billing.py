@@ -75,7 +75,7 @@ def _dt(iso):
 
 
 def money(cents):
-    return f"${cents / 100:,.2f}"
+    return f"₹{cents / 100:,.2f}"
 
 
 # --- subscription row -----------------------------------------------------------------------

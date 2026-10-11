@@ -487,7 +487,7 @@ def create_purchase_order(db, supplier_id, items, notes, user):
 
     db.commit()
     _record(db, "Purchase order created", po_number,
-            f"Supplier ID: {supplier_id} · {len(lines)} items · ${total:,.2f}", "file", "action")
+            f"Supplier ID: {supplier_id} · {len(lines)} items · ₹{total:,.2f}", "file", "action")
     return get_purchase_order(db, po_id)
 
 
@@ -569,7 +569,7 @@ def receive_purchase_order(db, po_id, receipts, user):
     db.commit()
 
     _record(db, "Purchase order received", po["po_number"],
-            f"Received {len(lines)} line items · ${total_received_value:,.2f}", "inbox", "action")
+            f"Received {len(lines)} line items · ₹{total_received_value:,.2f}", "inbox", "action")
 
     return get_purchase_order(db, po_id)
 

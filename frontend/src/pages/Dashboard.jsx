@@ -11,7 +11,7 @@ import { useMe } from '../hooks/useMe'
 import { useStartTask } from '../hooks/useStartTask'
 
 const suggestions = [
-  { command: 'Generate an invoice for Northstar Studio for $1,240', label: 'Generate an invoice' },
+  { command: 'Generate an invoice for Northstar Studio for ₹1,240', label: 'Generate an invoice' },
   { command: 'Follow up with last week’s leads', label: 'Follow up with last week’s leads' },
   { command: 'Schedule a team meeting next week', label: 'Schedule a team meeting' },
   { command: 'Summarize pending approvals', label: 'Summarize pending approvals' },

@@ -1,7 +1,7 @@
 export const money = (n) =>
-  n == null ? '—' : '$' + Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  n == null ? '—' : '₹' + Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-export const money0 = (n) => (n == null ? '—' : '$' + Math.round(Number(n)).toLocaleString())
+export const money0 = (n) => (n == null ? '—' : '₹' + Math.round(Number(n)).toLocaleString())
 
 export const day = (iso) => (iso ? String(iso).slice(0, 10) : '—')
 
