@@ -193,7 +193,8 @@ CREATE TABLE IF NOT EXISTS campaigns (
     launched_at  TEXT,
     completed_at TEXT,
     origin_task_id TEXT,
-    evidence_json TEXT NOT NULL DEFAULT '[]'
+    evidence_json TEXT NOT NULL DEFAULT '[]',
+    action_id    TEXT                              -- idempotency key for an agent-created campaign
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_campaigns_action ON campaigns(action_id) WHERE action_id IS NOT NULL;
 

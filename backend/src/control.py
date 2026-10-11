@@ -19,7 +19,7 @@ from datetime import datetime, timedelta
 from html import escape
 
 from . import connectors, crm, settings
-from .ai.tools import INVOICES, TOOLS
+from .ai.tools import TOOLS
 from .security.permissions import AGENT_TOOLS, CHAT_TOOLS, READ_TOOLS, Decision, check
 from .settings import WRITE_TOOLS
 from .timefmt import now_iso
@@ -150,8 +150,7 @@ def _invoice(db, number):
     row = db.execute("SELECT * FROM customer_invoices WHERE number = ?", (number,)).fetchone()
     if row:
         return {"id": row["number"], "customer": row["customer"], "amount": row["amount_cents"] / 100, "status": row["status"], "stored": True}
-    inv = INVOICES.get(number)
-    return {**inv, "stored": False} if inv else None
+    return None                      # invoices exist only as workspace billing records (demo workspaces get theirs from the seed)
 
 
 def _money(v):

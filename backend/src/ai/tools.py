@@ -41,9 +41,6 @@ VENDORS = [
     ("PackRight Supplies", "Eco corrugated boxes", "₹0.42 / unit", "5 days"),
     ("GreenWrap Co.", "Recycled mailers", "₹0.31 / unit", "7 days"),
     ("BoxHub", "Custom-printed cartons", "₹0.58 / unit", "10 days"),
-    ("PackRight Supplies", "Eco corrugated boxes", "₹0.42 / unit", "5 days"),
-    ("GreenWrap Co.", "Recycled mailers", "₹0.31 / unit", "7 days"),
-    ("BoxHub", "Custom-printed cartons", "₹0.58 / unit", "10 days"),
 ]
 
 
@@ -119,11 +116,7 @@ def get_invoice(args, ctx, db):
         ctx["invoice"] = {"id": row["number"], "customer": row["customer"], "amount": row["amount_cents"] / 100, "status": row["status"].capitalize(),
                           "note": f"Issued by {row['created_by']} on {day_label(row['created_at'])}."}
         return f"{row['number']} · {row['customer']} · ₹{row['amount_cents'] / 100:,.2f} · {row['status'].capitalize()}"
-    inv = INVOICES.get(number)
-    if inv is None:
-        raise ValueError(f"Invoice {args.get('invoice_id') or '(none given)'} was not found in billing.")
-    ctx["invoice"] = inv
-    return f"{inv['id']} · {inv['customer']} · ₹{inv['amount']:,.2f} · {inv['status']}"
+    raise ValueError(f"Invoice {args.get('invoice_id') or '(none given)'} was not found in billing.")
 
 
 @tool("issue_refund", "rupee", "Refund an invoice in Stripe test mode. args: invoice_id, amount. SENSITIVE above ₹1,000")

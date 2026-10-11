@@ -145,7 +145,7 @@ def get(db, campaign_id):
     return row
 
 
-def create(db, name, goal, steps, aud, user, origin_task_id=None):
+def create(db, name, goal, steps, aud, user, origin_task_id=None, action_id=None):
     from .ai.evidence import display_fields, encode
     now = now_iso()
     if action_id:

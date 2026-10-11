@@ -6,3 +6,4 @@ os.environ.setdefault("WORKFLOW_SCHEDULER", "0")
 os.environ.setdefault("PLAN_REVIEW", "off")
 os.environ.setdefault("AUTH_REQUIRED", "0")       # the older tests are about features, not sign-in; backend/tests/test_rbac.py turns it on
 os.environ.setdefault("DEMO_LOGIN", "0")           # demo accounts are opt-in; test_demo_login switches them on
+os.environ.setdefault("AI_PROVIDER", "ollama")        # tests never call a hosted model, whatever the local .env says
