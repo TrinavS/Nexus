@@ -14,6 +14,7 @@ _ARG_TYPES = {
     "discount_pct": "number", "title": "string", "when": "string", "message": "string",
     "stage": "string", "name": "string", "company": "string", "email": "string", "phone": "string", "status": "string",
     "description": "string", "priority": "string", "due_at": "string", "assignee": "string",
+    "module": "string", "limit": "number",
 }
 
 PLAN_SCHEMA = {
@@ -185,6 +186,7 @@ _MODULES = [  # first match wins
     ("query_marketing", ("campaign", "newsletter", "open rate", "marketing")),
     ("query_billing", ("billing", "invoice", "subscription", "usage", "revenue", "payment", "our plan")),
     ("query_crm", ("contact", "lead", "customer", "pipeline", "crm", "deal", "prospect", "people")),
+    ("query_workspace", ("order", "orders", "inventory", "sku", "product", "team task", "assigned task", "my tasks", "agent task", "automation", "approval", "approvals", "knowledge base", "document", "documents")),
 ]
 _NAME = r"([A-Z][\w&'.-]*(?:\s+[A-Z][\w&'.-]*)*)"
 
@@ -240,6 +242,12 @@ def _module_plan(text, t, invoice_id, amount, customer):
             if any(w in t for w in words):
                 subject = _subject(text)
                 args = {"query": subject}
+                if tool == "query_workspace":
+                    args["module"] = next((module for words, module in (
+                        (("order", "orders"), "orders"), (("inventory", "sku", "product"), "inventory"),
+                        (("team task", "assigned task", "my tasks"), "team_tasks"), (("approval", "approvals"), "approvals"),
+                        (("agent task",), "agent_tasks"), (("automation",), "automations"),
+                        (("knowledge base", "document", "documents"), "knowledge")) if any(word in t for word in words)), "all")
                 if tool == "query_crm":
                     args.update(stage=stage, days=_days(t))
                 if tool in ("query_marketing", "query_webinars"):

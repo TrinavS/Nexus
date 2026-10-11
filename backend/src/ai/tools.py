@@ -14,7 +14,7 @@ from ..auth import user_name
 
 from .. import billing, crm, inventory, events, marketing, webinars, team as team_tasks
 from ..timefmt import ago, day_label, now_iso
-from .evidence import display_fields, knowledge_evidence
+from .evidence import display_fields, entry, knowledge_evidence
 
 TOOLS = {}
 
@@ -414,6 +414,145 @@ def _term(args):
 
 def _money(cents):
     return f"₹{cents / 100:,.2f}"
+
+
+_WORKSPACE_SEARCH = {
+    "crm": (
+        "SELECT c.id, c.name, c.company, c.email, c.phone, c.stage, c.plan, c.annual_price, c.owner, c.source, c.last_contacted_at "
+        "FROM contacts c",
+        ("c.name", "c.company", "c.email", "c.phone", "c.stage", "c.owner", "c.plan", "c.source"),
+        "crm_contact", "name", ("company", "email", "phone", "stage", "plan", "annual_price", "owner", "source", "last_contacted_at"),
+    ),
+    "billing": (
+        "SELECT i.id, i.number, i.customer, i.amount_cents, i.description, i.status, i.created_at FROM customer_invoices i",
+        ("i.number", "i.customer", "i.description", "i.status"),
+        "billing_invoice", "number", ("customer", "amount_cents", "description", "status", "created_at"),
+    ),
+    "marketing": (
+        "SELECT c.id, c.name, c.goal, c.status, c.created_at FROM campaigns c",
+        ("c.name", "c.goal", "c.status"),
+        "campaign", "name", ("goal", "status", "created_at"),
+    ),
+    "webinars": (
+        "SELECT w.id, w.title, w.description, w.status, w.start_at, w.duration_min, w.capacity FROM webinars w",
+        ("w.title", "w.description", "w.status"),
+        "webinar", "title", ("description", "status", "start_at", "duration_min", "capacity"),
+    ),
+    "inbox": (
+        "SELECT c.id, c.customer_name, c.channel, c.subject, c.status, c.priority, c.intent, c.sentiment, c.assignee, c.summary, c.last_message_at, c.contact_id "
+        "FROM conversations c",
+        ("c.customer_name", "c.channel", "c.subject", "c.status", "c.priority", "c.intent", "c.summary"),
+        "inbox_conversation", "customer_name", ("channel", "subject", "status", "priority", "intent", "sentiment", "assignee", "summary", "last_message_at", "contact_id"),
+    ),
+    "inventory": (
+        "SELECT p.id, p.sku, p.name, p.category, p.price, COALESCE(SUM(b.quantity), MAX(p.stock)) AS quantity_on_hand, "
+        "COALESCE(SUM(b.reorder_point), 0) AS reorder_point FROM products p "
+        "LEFT JOIN inventory_balances b ON b.product_id = p.id",
+        ("p.sku", "p.name", "p.category"),
+        "inventory_product", "sku", ("name", "category", "price", "quantity_on_hand", "reorder_point"),
+    ),
+    "orders": (
+        "SELECT o.id, o.number, o.customer, o.status, o.payment, o.created_at, o.assignee, o.campaign_name, o.contact_id FROM orders o",
+        ("o.number", "o.customer", "o.status", "o.payment", "o.assignee", "o.campaign_name"),
+        "order", "number", ("customer", "status", "payment", "created_at", "assignee", "campaign_name", "contact_id"),
+    ),
+    "team_tasks": (
+        "SELECT t.id, t.title, t.description, t.status, t.priority, t.due_at, m.name AS assignee, t.contact_id, t.created_at "
+        "FROM team_tasks t LEFT JOIN team_members m ON m.id = t.assignee_id",
+        ("t.title", "t.description", "t.status", "t.priority", "m.name"),
+        "team_task", "title", ("description", "status", "priority", "due_at", "assignee", "contact_id", "created_at"),
+    ),
+    "agent_tasks": (
+        "SELECT t.id, t.name, t.request, t.status, t.output, t.created_by, t.started_at, t.updated_at, a.name AS agent "
+        "FROM tasks t LEFT JOIN agents a ON a.id = t.agent_id",
+        ("t.id", "t.name", "t.request", "t.status", "t.output", "t.created_by", "a.name"),
+        "agent_task", "id", ("name", "request", "status", "output", "created_by", "started_at", "updated_at", "agent"),
+    ),
+    "automations": (
+        "SELECT w.id, w.name, w.description, w.status, w.agent, w.trigger_kind, w.trigger_event, w.next_run_at, w.updated_at "
+        "FROM workflows w",
+        ("w.name", "w.description", "w.status", "w.agent", "w.trigger_kind", "w.trigger_event"),
+        "automation", "name", ("description", "status", "agent", "trigger_kind", "trigger_event", "next_run_at", "updated_at"),
+    ),
+    "knowledge": (
+        "SELECT k.id, k.name, k.status, k.description, k.content FROM knowledge_sources k",
+        ("k.name", "k.description", "k.content"),
+        "knowledge_base", "name", ("status", "description"),
+    ),
+    "approvals": (
+        "SELECT a.id, a.person, a.agent, a.description, a.amount, a.risk, a.status, a.requested_at FROM approvals a",
+        ("a.id", "a.person", "a.agent", "a.description", "a.amount", "a.risk", "a.status"),
+        "approval", "id", ("person", "agent", "description", "amount", "risk", "status", "requested_at"),
+    ),
+}
+
+
+@tool("query_workspace", "database", "Search saved workspace business records in a named module or across modules. Read only; supported modules: all, CRM, billing, marketing, webinars, inbox, inventory, orders, team_tasks, agent_tasks, automations, knowledge, approvals. args: module, query, limit (max 20). Uses safe allowlisted fields, never arbitrary SQL.")
+def query_workspace(args, ctx, db):
+    """Read a bounded set of workspace business records from the configured database."""
+    module = str(args.get("module") or "").strip().lower().replace(" ", "_")
+    aliases = {"team tasks": "team_tasks", "team-task": "team_tasks", "leads": "crm", "contacts": "crm", "customer": "crm", "customers": "crm"}
+    module = aliases.get(module, module)
+    if module not in (*_WORKSPACE_SEARCH.keys(), "all"):
+        raise ValueError("Choose a supported workspace module: " + ", ".join(_WORKSPACE_SEARCH) + ", or all.")
+    term = str(args.get("query") or "").strip()[:120]
+    if module == "all" and not term:
+        raise ValueError("Add a search term when searching across all workspace modules, or choose one module to browse.")
+    try:
+        limit = int(args.get("limit", 10))
+    except (TypeError, ValueError):
+        limit = 10
+    limit = max(1, min(limit, 20))
+    modules = list(_WORKSPACE_SEARCH) if module == "all" else [module]
+    evidence, summaries = [], []
+    base_quota, extra = divmod(limit, len(modules))
+    for module_index, current in enumerate(modules):
+        remaining = limit if module != "all" else base_quota + (module_index < extra)
+        if remaining <= 0:
+            continue
+        select_from, columns, source_type, label, output_fields = _WORKSPACE_SEARCH[current]
+        where, params = [], []
+        if current == "knowledge":
+            where.append("LOWER(k.status) LIKE 'approved%'")
+        if current == "approvals":
+            where.append("a.status = 'pending'")
+        if term:
+            where.append("(" + " OR ".join(f"LOWER({col}) LIKE LOWER(?)" for col in columns) + ")")
+            params.extend([f"%{term}%"] * len(columns))
+        grouped = current == "inventory"
+        sql = select_from + (" WHERE " + " AND ".join(where) if where else "")
+        if grouped:
+            sql += " GROUP BY p.id"
+        sort_col = {"crm": "c.updated_at", "billing": "i.id", "marketing": "c.id", "webinars": "w.id",
+                    "inbox": "c.last_message_at", "inventory": "p.id", "orders": "o.id", "team_tasks": "t.id",
+                    "agent_tasks": "t.updated_at", "automations": "w.updated_at", "knowledge": "k.id",
+                    "approvals": "a.requested_at"}[current]
+        rows = db.execute(sql + f" ORDER BY {sort_col} DESC LIMIT ?", [*params, remaining]).fetchall()
+        for row in rows:
+            row_id = str(row["id"])
+            name = str(row[label])
+            fields = {key: row[key] for key in output_fields if row[key] is not None}
+            if current == "billing":
+                fields["amount"] = row["amount_cents"] / 100
+                fields.pop("amount_cents", None)
+            excerpt = str(row["content"] or "")[:1200] if current == "knowledge" else None
+            evidence.append(display_fields(source_type, row_id, name, fields) if excerpt is None else
+                            entry(source_type, row_id, name, excerpt=excerpt, fields=fields))
+            if current == "crm":
+                summaries.append(f"CRM · {name} · {row['company']} · {row['stage']} · owner {row['owner'] or 'none'}")
+            elif current == "billing":
+                summaries.append(f"Billing · {name} · {row['customer']} · ₹{row['amount_cents'] / 100:,.2f} · {row['status']}")
+            elif current == "knowledge":
+                summaries.append(f"Knowledge · {name} · approved source excerpt attached")
+            else:
+                summaries.append(f"{current.replace('_', ' ').title()} · {name} · " + " · ".join(f"{k.replace('_', ' ')} {row[k]}" for k in output_fields if k in row.keys() and row[k] is not None))
+        if rows:
+            summaries.append(f"{current.replace('_', ' ').title()}: {len(rows)} record(s)")
+    ctx["step_evidence"] = evidence
+    if not evidence:
+        scope = "the approved knowledge sources" if module == "knowledge" else ("pending approvals" if module == "approvals" else f"the {module} records")
+        return f"No matching records were found in {scope}."
+    return "\n".join(summaries)
 
 
 @tool("query_crm", "users", "Read CRM data: how many contacts, by stage, pipeline value, or the status of one person or company. args: query (a name or company), stage, days (added in the last N days)")

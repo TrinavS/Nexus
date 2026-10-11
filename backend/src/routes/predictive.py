@@ -1,22 +1,10 @@
-"""Predictive analytics API: lead scores, churn risk, forecasts, anomalies, and an optional AI insight layer."""
+"""Predictive analytics API: lead scores, churn risk, forecasts, and deterministic insights."""
 from flask import Blueprint, abort, request
 
 from .. import predictive
-from ..ai import llm
-from ..ai.ollama import OllamaError
 from ..db import get_db
 
 predictive_bp = Blueprint("predictive", __name__, url_prefix="/api/predictive")
-
-_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "summary": {"type": "string"},
-        "recommendations": {"type": "array", "items": {"type": "string"}},
-    },
-    "required": ["summary", "recommendations"],
-}
-
 
 def _int_arg(name, default, lo, hi):
     value = request.args.get(name, default, type=int)
@@ -84,29 +72,4 @@ def insights():
         "anomalies": [{"metric": a["metric"], "direction": a["direction"], "severity": a["severity"]}
                       for a in predictive.anomalies(db, 30)[:5]],
     }
-    fallback = _fallback(snapshot)
-    try:
-        result = llm.chat_json([
-            {
-                "role": "system",
-                "content": (
-                    "You are a revenue analyst. Use only the aggregate prediction data supplied. "
-                    "Do not invent numbers or claim certainties about individuals. State that scores are estimates. "
-                    "Return one concise summary and 2 to 4 specific, practical actions. Do not include personal data."
-                ),
-            },
-            {"role": "user", "content": str(snapshot)},
-        ], _SCHEMA)
-        summary = " ".join(str(result.get("summary") or "").split())
-        raw_recommendations = result.get("recommendations")
-        if not isinstance(raw_recommendations, list):
-            raise OllamaError("The insight recommendations were not a list.")
-        recommendations = [
-            " ".join(item.split()) for item in raw_recommendations
-            if isinstance(item, str) and item.strip()
-        ][:4]
-        if not summary or len(summary) > 700 or not recommendations or any(len(item) > 300 for item in recommendations):
-            raise OllamaError("The insight output was incomplete.")
-        return {"summary": summary, "recommendations": recommendations, "generatedBy": llm.model_name()}
-    except (OllamaError, AttributeError, TypeError, ValueError):
-        return fallback
+    return _fallback(snapshot)

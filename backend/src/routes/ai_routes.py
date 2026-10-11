@@ -1,4 +1,4 @@
-from flask import Blueprint
+from flask import Blueprint, current_app
 
 from .. import connectors, settings
 from ..ai import llm
@@ -12,8 +12,28 @@ ai_bp = Blueprint("ai", __name__, url_prefix="/api/ai")
 
 @ai_bp.get("/status")
 def ai_status():
-    """Is the configured AI provider reachable and is its model available?"""
-    return llm.status()
+    """Report AI provider status and confirm the configured workspace database is reachable."""
+    result = llm.status()
+    config = current_app.config
+    db_info = {"backend": config.get("DB_BACKEND", "sqlite"), "schema": config.get("DB_SCHEMA") or None,
+               "provider": "sqlite" if config.get("DB_BACKEND") != "postgres" else "postgresql",
+               "connected": False, "workspaceReadAccess": False}
+    if config.get("DB_BACKEND") == "postgres" and "supabase" in (config.get("DATABASE_URL") or "").lower():
+        db_info["provider"] = "supabase"
+    try:
+        db = get_db()
+        db.execute("SELECT 1").fetchone()
+        readable_tables = ("contacts", "customer_invoices", "campaigns", "webinars", "conversations", "products",
+                           "orders", "team_tasks", "tasks", "workflows", "knowledge_sources", "approvals")
+        for table in readable_tables:  # fixed allowlist; don't reflect user or model input into SQL identifiers
+            db.execute(f"SELECT 1 FROM {table} LIMIT 0").fetchall()
+        db_info.update(connected=True, workspaceReadAccess=True,
+                       readableModules=["CRM", "billing", "marketing", "webinars", "inbox", "inventory", "orders",
+                                        "team tasks", "agent tasks", "automations", "approved knowledge", "pending approvals"])
+    except Exception:
+        db_info["error"] = "The configured workspace database could not be reached."
+    result["workspaceDatabase"] = db_info
+    return result
 
 
 def _approval_rule(tool, p):
@@ -44,7 +64,7 @@ def capabilities():
             "approval": _approval_rule(name, policy),
             "available": off is None, "unavailableReason": connectors.off_message(off) if off else "",
         })
-    order = ["CRM", "Billing", "Marketing", "Webinars", "Inbox", "Inventory", "Approvals", "Calendar", "Procurement", "Team tasks", "General"]
+    order = ["CRM", "Billing", "Marketing", "Webinars", "Inbox", "Inventory", "Approvals", "Calendar", "Procurement", "Team tasks", "Workspace", "General"]
     rank = {m: i for i, m in enumerate(order)}   # a module not listed sorts last instead of crashing the endpoint
     out.sort(key=lambda c: (rank.get(c["module"], len(order)), c["kind"] != "read", c["tool"]))
     return {"capabilities": out}
