@@ -2,6 +2,7 @@ import time
 from collections import defaultdict, deque
 
 from flask import Blueprint, Response, abort, current_app, request
+from ..auth import user_name
 
 from .. import billing, marketing, webinars
 from ..db import get_db
@@ -12,7 +13,7 @@ public_bp = Blueprint("public_webinars", __name__, url_prefix="/api/public/webin
 
 
 def _user():
-    return current_app.config["CURRENT_USER"]
+    return user_name()
 
 
 def _run(fn, *args, **kw):

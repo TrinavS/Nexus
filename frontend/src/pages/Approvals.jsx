@@ -5,6 +5,7 @@ import Icon from '../icons/Icon'
 import Badge from '../components/ui/Badge'
 import PageHeading from '../components/ui/PageHeading'
 import { useToast } from '../context/toast'
+import { useAuth } from '../auth/context'
 import LoadState from '../components/ui/LoadState'
 import { useApi } from '../hooks/useApi'
 import { useSettings } from '../hooks/useSettings'
@@ -64,6 +65,9 @@ function DecisionModal({ approval, decision, onClose, onConfirm, busy }) {
 }
 
 function ApprovalCard({ approval: a, expanded, onToggleReview, onDecision }) {
+  const auth = useAuth()
+  const canDecide = auth.can('approvals.decide')
+  const own = auth.me?.authRequired && auth.me.roleKey !== 'owner' && a.person === auth.me.name
   const navigate = useNavigate()
   const links = a.campaignId ? (
     <button className="link-btn" onClick={() => navigate('/marketing/' + a.campaignId)}>
@@ -157,12 +161,18 @@ function ApprovalCard({ approval: a, expanded, onToggleReview, onDecision }) {
           <button className="btn small" onClick={() => onToggleReview(a.id)}>
             {expanded ? 'Hide details' : 'Review details'}
           </button>
-          <button className="btn danger small" onClick={() => onDecision(a.id, 'reject')}>
-            Reject
-          </button>
-          <button className="btn success small" disabled={!a.planCurrent} onClick={() => onDecision(a.id, 'approve')}>
-            Approve
-          </button>
+          {canDecide && !own ? (
+            <>
+              <button className="btn danger small" onClick={() => onDecision(a.id, 'reject')}>
+                Reject
+              </button>
+              <button className="btn success small" disabled={!a.planCurrent} onClick={() => onDecision(a.id, 'approve')}>
+                Approve
+              </button>
+            </>
+          ) : (
+            <span className="crm-sub" title="Your role can't decide this request">{own ? 'Your own request: another approver decides' : 'Needs a manager'}</span>
+          )}
         </div>
       </div>
       {expanded && (

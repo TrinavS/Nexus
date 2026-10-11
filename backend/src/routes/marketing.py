@@ -1,6 +1,7 @@
 import json
 
 from flask import Blueprint, abort, current_app, request
+from ..auth import user_name
 
 from .. import billing, crm, marketing
 from ..db import get_db
@@ -10,7 +11,7 @@ marketing_bp = Blueprint("marketing", __name__, url_prefix="/api/marketing")
 
 
 def _user():
-    return current_app.config["CURRENT_USER"]
+    return user_name()
 
 
 def _run(fn, *args, **kw):

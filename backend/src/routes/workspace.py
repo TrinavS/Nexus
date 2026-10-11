@@ -2,6 +2,7 @@ from ..db import IntegrityError
 from datetime import datetime
 
 from flask import Blueprint, abort, current_app, request
+from ..auth import current as current_user, user_name
 
 from .. import audit, settings as ws
 from ..db import get_db
@@ -13,9 +14,12 @@ workspace_bp = Blueprint("workspace", __name__, url_prefix="/api")
 
 @workspace_bp.get("/me")
 def me():
-    """The signed-in person. Fixed until login exists (see CURRENT_USER)."""
-    name = current_app.config["CURRENT_USER"]
-    return {"name": name, "initials": "".join(w[0] for w in name.split()[:2]).upper(), "role": "Workspace admin"}
+    """The signed-in person, their access role, and what that role allows. (With AUTH_REQUIRED off: CURRENT_USER as Owner.)"""
+    u = current_user()
+    name = u["name"]
+    return {"name": name, "initials": "".join(w[0] for w in name.split()[:2]).upper(), "email": u["email"],
+            "role": u["role"], "roleKey": u["roleKey"], "permissions": sorted(u["permissions"]),
+            "pending": u["roleKey"] == "pending", "demo": bool(u.get("demo")), "authRequired": bool(current_app.config.get("AUTH_REQUIRED"))}
 
 
 @workspace_bp.get("/integrations")
@@ -54,7 +58,7 @@ def switch_integration(integration_id):
     if bool(row["connected"]) != body["connected"]:
         db.execute("UPDATE integrations SET connected = ? WHERE id = ?", (int(body["connected"]), integration_id))
         db.commit()
-        audit.log(db, current_app.config["CURRENT_USER"], "Integrations", "Integration switched " + ("on" if body["connected"] else "off"), row["name"], "Success",
+        audit.log(db, user_name(), "Integrations", "Integration switched " + ("on" if body["connected"] else "off"), row["name"], "Success",
                   f"Used by: {row['used_by']}", "plug", None, "system")
     return next(i for i in list_integrations()["integrations"] if i["id"] == integration_id)
 

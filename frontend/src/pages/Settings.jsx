@@ -6,6 +6,7 @@ import LoadState from '../components/ui/LoadState'
 import PageHeading from '../components/ui/PageHeading'
 import { useToast } from '../context/toast'
 import { useApi } from '../hooks/useApi'
+import { useAuth } from '../auth/context'
 
 const SECTIONS = [
   ['workspace', 'Workspace'],
@@ -25,6 +26,8 @@ const NUMBER_FIELDS = [
 
 export default function Settings() {
   const toast = useToast()
+  const auth = useAuth()
+  const canEdit = auth.can('settings.edit')
   const [params, setParams] = useSearchParams()
   const section = SECTIONS.some(([id]) => id === params.get('section')) ? params.get('section') : 'workspace'
   const { data, loading, error } = useApi('/api/settings')
@@ -61,7 +64,7 @@ export default function Settings() {
             <Icon name="undo" /> Discard
           </button>
         ) : null}
-        <button className="btn primary" disabled={!dirty || busy} onClick={save}>
+        <button className="btn primary" disabled={!dirty || busy || !canEdit} onClick={save} title={canEdit ? undefined : "Your role can view settings but not change them"}>
           <Icon name="check" /> Save changes
         </button>
       </PageHeading>

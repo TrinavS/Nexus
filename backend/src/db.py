@@ -390,10 +390,13 @@ CREATE TABLE IF NOT EXISTS team_members (
     id         INTEGER PRIMARY KEY,
     name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
     email      TEXT NOT NULL DEFAULT '',
-    role       TEXT NOT NULL DEFAULT 'Team member',
+    role       TEXT NOT NULL DEFAULT 'Team member',            -- job title, free text
     active     INTEGER NOT NULL DEFAULT 1,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    role_key   TEXT NOT NULL DEFAULT 'member',                  -- access role: owner | admin | manager | member | viewer | pending
+    auth_user_id TEXT NOT NULL DEFAULT ''                       -- the Supabase Auth user this person signs in as
 );
+CREATE INDEX IF NOT EXISTS idx_team_members_auth ON team_members(auth_user_id);
 
 CREATE TABLE IF NOT EXISTS team_tasks (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -734,6 +737,8 @@ MIGRATIONS = [
     ("task_steps", "retry_safe", "INTEGER NOT NULL DEFAULT 0"),
     ("task_steps", "started_at", "TEXT"),
     ("task_steps", "finished_at", "TEXT"),
+    ("team_members", "role_key", "TEXT NOT NULL DEFAULT 'member'"),
+    ("team_members", "auth_user_id", "TEXT NOT NULL DEFAULT ''"),
     ("campaigns", "origin_task_id", "TEXT"),
     ("campaigns", "action_id", "TEXT"),
     ("webinars", "origin_task_id", "TEXT"),
@@ -900,6 +905,8 @@ def init_db(app):
             "INSERT OR IGNORE INTO team_members (name, email, role, created_at) VALUES (?,?,?,?)",
             [(name, email, role, now) for name, email, role in team_defaults],
         )
+        db.execute("UPDATE team_members SET role_key = 'owner' WHERE role = 'Workspace admin' AND auth_user_id = '' AND role_key = 'member' "
+                   "AND NOT EXISTS (SELECT 1 FROM team_members WHERE role_key = 'owner')")      # the seeded admin (a record, not a login)
         backfill_knowledge(db)
         backfill_crm(db)
         backfill_order_data(db, app.config["SEED_DEMO_DATA"])

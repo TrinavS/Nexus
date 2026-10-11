@@ -2,6 +2,7 @@ import hmac
 import secrets
 
 from flask import Blueprint, abort, current_app, request
+from ..auth import user_name
 
 from .. import billing, email_transport, inbox, inbox_ai
 from ..db import get_db
@@ -12,7 +13,7 @@ inbox_public_bp = Blueprint("public_inbox", __name__, url_prefix="/api/public/in
 
 
 def _user():
-    return current_app.config["CURRENT_USER"]
+    return user_name()
 
 
 def _body():

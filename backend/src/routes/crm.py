@@ -1,6 +1,7 @@
 import re
 
 from flask import Blueprint, abort, current_app, request
+from ..auth import user_name
 
 from .. import audit, billing, crm, events, inbox, marketing, orders as order_store
 from ..db import get_db
@@ -13,7 +14,7 @@ _LIMITS = {"name": 80, "company": 80, "email": 120, "phone": 40, "plan": 40, "ow
 
 
 def _user():
-    return current_app.config["CURRENT_USER"]
+    return user_name()
 
 
 def _record(db, action, target, detail):

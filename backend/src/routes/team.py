@@ -2,8 +2,9 @@ from datetime import date, datetime, timedelta
 from ..db import IntegrityError
 
 from flask import Blueprint, abort, current_app, request
+from ..auth import user_name
 
-from .. import notify
+from .. import notify, rbac
 from ..db import get_db
 from ..team import PRIORITIES, STATUSES, create_task, mentioned_members, resolve_assignee
 from ..timefmt import ago, now_iso
@@ -16,7 +17,7 @@ def _body():
 
 
 def _user():
-    return current_app.config["CURRENT_USER"]
+    return user_name()
 
 
 def _member_data(row):
@@ -24,6 +25,7 @@ def _member_data(row):
         "id": row["id"], "name": row["name"], "email": row["email"], "role": row["role"],
         "active": bool(row["active"]), "initials": "".join(part[0] for part in row["name"].split()[:2]).upper(),
         "openTasks": row["open_tasks"], "overdueTasks": row["overdue_tasks"], "completedTasks": row["completed_tasks"],
+        "roleKey": row["role_key"], "accessRole": rbac.ROLES.get(row["role_key"], rbac.ROLES["pending"])["label"], "signedUp": bool(row["auth_user_id"]),
     }
 
 

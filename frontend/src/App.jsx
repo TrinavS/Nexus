@@ -1,4 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
+import AuthProvider from './auth/AuthProvider'
+import RequireAuth from './auth/RequireAuth'
 import AppShell from './components/layout/AppShell'
 import Dashboard from './pages/Dashboard'
 import CommandCenter from './pages/CommandCenter'
@@ -27,10 +29,11 @@ import LeadRecovery from './pages/LeadRecovery'
 
 export default function App() {
   return (
+    <AuthProvider>
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/w/:slug" element={<WebinarRegister />} />
-      <Route element={<AppShell />}>
+      <Route element={<RequireAuth><AppShell /></RequireAuth>}>
         <Route path="/" element={<Dashboard />} />
         <Route path="/command" element={<CommandCenter />} />
         <Route path="/agents" element={<Agents />} />
@@ -56,5 +59,6 @@ export default function App() {
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </AuthProvider>
   )
 }

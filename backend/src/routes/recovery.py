@@ -1,4 +1,5 @@
 from flask import Blueprint, abort, current_app, request
+from ..auth import user_name
 
 from .. import forgotten_leads
 from ..db import get_db
@@ -28,15 +29,15 @@ def get_rules():
 
 @recovery_bp.patch("/rules")
 def update_rules():
-    return _call(forgotten_leads.update_rules, get_db(), request.get_json(silent=True) or {}, current_app.config["CURRENT_USER"])
+    return _call(forgotten_leads.update_rules, get_db(), request.get_json(silent=True) or {}, user_name())
 
 
 @recovery_bp.post("/<int:contact_id>/status")
 def update_status(contact_id):
     body = request.get_json(silent=True) or {}
-    return _call(forgotten_leads.set_status, get_db(), contact_id, body.get("status"), current_app.config["CURRENT_USER"], body.get("note", ""))
+    return _call(forgotten_leads.set_status, get_db(), contact_id, body.get("status"), user_name(), body.get("note", ""))
 
 
 @recovery_bp.post("/<int:contact_id>/task")
 def create_recovery_task(contact_id):
-    return _call(forgotten_leads.create_followup_task, get_db(), contact_id, current_app.config["CURRENT_USER"]), 201
+    return _call(forgotten_leads.create_followup_task, get_db(), contact_id, user_name()), 201

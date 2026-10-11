@@ -1,4 +1,5 @@
 from flask import Blueprint, abort, current_app, request
+from ..auth import user_name
 
 from .. import audit, inventory, orders
 from ..db import get_db
@@ -18,13 +19,13 @@ def sync():
     db = get_db()
     before = db.execute("SELECT COUNT(*) FROM orders").fetchone()[0]
     try:
-        out = orders.sync(db, request.get_json(silent=True) or {}, current_app.config["CURRENT_USER"])
-        inventory.reconcile_catalog_stock(db, current_app.config["CURRENT_USER"])
+        out = orders.sync(db, request.get_json(silent=True) or {}, user_name())
+        inventory.reconcile_catalog_stock(db, user_name())
     except orders.OrdersError as e:
         abort(e.status, str(e))
     after = db.execute("SELECT COUNT(*) FROM orders").fetchone()[0]
     if after != before:
-        audit.log(db, current_app.config["CURRENT_USER"], "Orders", "Orders changed", "Orders", "Success", f"{before} → {after} orders", "file", None, "data")
+        audit.log(db, user_name(), "Orders", "Orders changed", "Orders", "Success", f"{before} → {after} orders", "file", None, "data")
     out["state"] = orders.read(db)
     return out
 
@@ -35,5 +36,5 @@ def delete_sample():
     db = get_db()
     n = orders.remove_samples(db)
     if n:
-        audit.log(db, current_app.config["CURRENT_USER"], "Orders", "Sample orders removed", "Orders", "Success", f"{n} sample orders removed", "trash", None, "data")
+        audit.log(db, user_name(), "Orders", "Sample orders removed", "Orders", "Success", f"{n} sample orders removed", "trash", None, "data")
     return {"removed": n, **orders.read(db)}

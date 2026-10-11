@@ -1,5 +1,6 @@
 """Next-best-action API: what to do about a contact, the follow-up draft, and approve / reject / edit."""
 from flask import Blueprint, abort, current_app, request
+from ..auth import user_name
 
 from .. import nba
 from ..db import get_db
@@ -8,7 +9,7 @@ nba_bp = Blueprint("nba", __name__, url_prefix="/api/nba")
 
 
 def _user():
-    return current_app.config["CURRENT_USER"]
+    return user_name()
 
 
 def _body():

@@ -4,17 +4,20 @@ import Icon from '../../icons/Icon'
 import { pages } from '../../data/navigation'
 import { useApi } from '../../hooks/useApi'
 import { useMe } from '../../hooks/useMe'
+import { useAuth } from '../../auth/context'
 
 export default function Sidebar({ open = false, onClose = () => {} }) {
   const me = useMe()
+  const auth = useAuth()
   const { data: bill } = useApi('/api/billing', { until: () => false, intervalMs: 5000 })
   const tasks = bill?.usage.tasks
   // Badge counts: refresh every 5s, and immediately after any `nexus:changed` event.
   const { data: stats } = useApi('/api/dashboard/stats', { until: () => false, intervalMs: 5000 })
   const counts = { tasks: stats?.openTasks, team: stats?.pendingTeamApprovals, approvals: stats?.pendingApprovals, inbox: stats?.unreadConversations }
-  const items = pages.map((p, i) => ({
+  const visible = pages.filter((p) => !p.permission || auth.can(p.permission))
+  const items = visible.map((p, i) => ({
     page: p,
-    showGroup: Boolean(p.group) && p.group !== (pages[i - 1]?.group || ''),
+    showGroup: Boolean(p.group) && p.group !== (visible[i - 1]?.group || ''),
   }))
 
   return (
@@ -63,9 +66,15 @@ export default function Sidebar({ open = false, onClose = () => {} }) {
             <div className="user-name">{me.name}</div>
             <div className="user-role">{me.role}</div>
           </div>
-          <span className="side-more">
-            <Icon name="more" />
-          </span>
+          {auth.me?.authRequired ? (
+            <button className="side-more" onClick={auth.signOut} title="Sign out" aria-label="Sign out">
+              <Icon name="arrow" />
+            </button>
+          ) : (
+            <span className="side-more">
+              <Icon name="more" />
+            </span>
+          )}
         </div>
       </div>
     </aside>

@@ -1,4 +1,5 @@
 from flask import Blueprint, abort, current_app, request
+from ..auth import user_name
 
 from .. import inventory
 from ..db import get_db
@@ -30,20 +31,20 @@ def get_movements():
 
 @inventory_bp.post("/locations")
 def add_location():
-    return _run(inventory.create_location, get_db(), request.get_json(silent=True) or {}, current_app.config["CURRENT_USER"]), 201
+    return _run(inventory.create_location, get_db(), request.get_json(silent=True) or {}, user_name()), 201
 
 
 @inventory_bp.post("/adjustments")
 def adjust_stock():
-    return _run(inventory.adjust, get_db(), request.get_json(silent=True) or {}, current_app.config["CURRENT_USER"])
+    return _run(inventory.adjust, get_db(), request.get_json(silent=True) or {}, user_name())
 
 
 @inventory_bp.post("/transfers")
 def transfer_stock():
-    return _run(inventory.transfer, get_db(), request.get_json(silent=True) or {}, current_app.config["CURRENT_USER"])
+    return _run(inventory.transfer, get_db(), request.get_json(silent=True) or {}, user_name())
 
 
 @inventory_bp.patch("/balances/<sku>/reorder-point")
 def update_reorder_point(sku):
     body = request.get_json(silent=True) or {}
-    return _run(inventory.set_reorder_point, get_db(), sku, body.get("locationId"), body.get("reorderPoint"), current_app.config["CURRENT_USER"])
+    return _run(inventory.set_reorder_point, get_db(), sku, body.get("locationId"), body.get("reorderPoint"), user_name())

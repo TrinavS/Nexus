@@ -8,8 +8,10 @@ translated mechanically is fixed in the query itself.
 Transactions follow sqlite3's rules: reading never opens one, the first INSERT/UPDATE/DELETE does, and `commit()` ends it.
 """
 import hashlib
+import os
 import re
 import threading
+import time
 from decimal import Decimal
 
 import psycopg
@@ -209,6 +211,10 @@ class Cursor:
         self._cur, self._rows, self.lastrowid = cur, rows, lastrowid
 
     @property
+    def description(self):
+        return self._cur.description if self._cur is not None else ([("x",)] if self._rows is not None else None)
+
+    @property
     def rowcount(self):
         return self._cur.rowcount if self._cur is not None else len(self._rows or [])
 
@@ -232,9 +238,19 @@ class PgConnection:
 
     row_factory = None   # accepted and ignored: rows are always `Row`
 
-    def __init__(self, raw, schema=None, release=None):
-        self._raw, self._tx, self._release, self._id_tables = raw, False, release, None
+    def __init__(self, raw, schema=None, release=None, pool=None):
+        self._raw, self._tx, self._release, self._id_tables, self._pool = raw, False, release, None, pool
         self.schema = schema
+
+    def _revive(self):
+        """The server dropped this connection between requests. Replace it in place (this object keeps its pool slot)."""
+        try:
+            self._raw.close()
+        except Exception:
+            pass
+        raw = self._pool._open()
+        raw.execute(f'SET search_path TO "{self.schema or "public"}"')
+        self._raw, self._id_tables = raw, None
 
     # -- transaction state ---------------------------------------------------------------------
     @property
@@ -259,6 +275,8 @@ class PgConnection:
     def close(self):
         try:
             self.rollback()
+        except Exception:      # the connection may already be dead; it still has to go back to the pool
+            self._tx = False
         finally:
             if self._release:
                 self._release(self._raw)
@@ -284,6 +302,18 @@ class PgConnection:
         return Cursor(None, rows=[Row(r, names) for r in cur.fetchall()])
 
     def execute(self, sql, params=()):
+        was_in_transaction = self._tx
+        try:
+            return self._execute(sql, params)
+        except (psycopg.OperationalError, psycopg.InterfaceError):
+            if was_in_transaction or self._pool is None:
+                self._tx = False
+                raise                                  # inside a transaction the earlier statements are gone: report it, don't pretend
+            self._tx = False
+            self._revive()
+            return self._execute(sql, params)          # nothing had run yet, so running it once more is safe
+
+    def _execute(self, sql, params=()):
         stripped = sql.strip()
         if re.match(r"PRAGMA\b", stripped, re.I):
             return self._pragma(stripped)
@@ -318,6 +348,19 @@ class PgConnection:
         return Cursor(cur, lastrowid)
 
     def executemany(self, sql, seq):
+        was_in_transaction = self._tx
+        seq = [tuple(p) for p in seq]
+        try:
+            return self._executemany(sql, seq)
+        except (psycopg.OperationalError, psycopg.InterfaceError):
+            if was_in_transaction or self._pool is None:
+                self._tx = False
+                raise
+            self._tx = False
+            self._revive()
+            return self._executemany(sql, seq)
+
+    def _executemany(self, sql, seq):
         pg_sql = translate(sql.strip())
         self._begin()
         try:
@@ -336,17 +379,105 @@ class PgConnection:
 
 # --- opening connections ---------------------------------------------------------------------------
 
+class PoolTimeout(Exception):
+    """Every connection is busy and none became free in time."""
+
+
+class Pool:
+    """A small blocking connection pool.
+
+    Bounded (at most `max_size` connections exist), so the database is never swamped. A connection that has sat idle for a while is
+    tested before it is handed out, and a dead one is replaced on the spot in the calling thread, so the server dropping idle
+    connections (Supabase's pooler does) costs one reconnect and never leaves a slot stuck. Connections are retired after `max_idle`
+    seconds so they rarely get dropped from the far side at all.
+    """
+
+    def __init__(self, url, max_size=5, timeout=25, max_idle=30, recheck_after=5):
+        self.url, self.timeout, self.max_idle, self.recheck_after = url, timeout, max_idle, recheck_after
+        self._slots = threading.BoundedSemaphore(max_size)
+        self._idle = []                       # (connection, time it was returned), most recent last
+        self._mutex = threading.Lock()
+        self.max_size = max_size
+
+    def _open(self):
+        """A new connection. Supabase's pooler allows only a handful of clients in total (15 on the free plan, shared by everything
+        that connects), so when it says "max clients reached" wait for someone to let go rather than failing the request."""
+        deadline = time.time() + self.timeout
+        delay = 0.2
+        while True:
+            try:
+                return psycopg.connect(self.url, autocommit=True, prepare_threshold=None, connect_timeout=15)
+            except psycopg.OperationalError as e:
+                if "max clients" not in str(e) and "too many" not in str(e).lower() or time.time() > deadline:
+                    raise
+                time.sleep(delay)
+                delay = min(delay * 1.6, 1.5)
+
+    def getconn(self):
+        if not self._slots.acquire(timeout=self.timeout):
+            raise PoolTimeout(f"couldn't get a database connection after {self.timeout} seconds (all {self.max_size} are busy)")
+        try:
+            while True:
+                with self._mutex:
+                    entry = self._idle.pop() if self._idle else None
+                if entry is None:
+                    return self._open()
+                conn, since = entry
+                age = time.time() - since
+                try:
+                    if conn.closed or age > self.max_idle:
+                        conn.close()
+                        continue
+                    if age > self.recheck_after:
+                        conn.execute("SELECT 1")          # sat idle: make sure the far side hasn't dropped it
+                    return conn
+                except Exception:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+        except BaseException:
+            self._slots.release()
+            raise
+
+    def putconn(self, conn):
+        try:
+            if not conn.closed and conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE:
+                with self._mutex:
+                    self._idle.append((conn, time.time()))
+            else:
+                conn.close()
+        except Exception:
+            try:
+                conn.close()
+            except Exception:
+                pass
+        finally:
+            self._slots.release()
+
+    def stats(self):
+        with self._mutex:
+            idle = len(self._idle)
+        return {"idle": idle, "max": self.max_size}
+
+    def in_use(self):
+        # BoundedSemaphore has no public counter; the slots handed out are max_size minus what is free
+        free = 0
+        while self._slots.acquire(blocking=False):
+            free += 1
+        for _ in range(free):
+            self._slots.release()
+        return self.max_size - free
+
+
 _pools = {}
 _lock = threading.Lock()
 
 
 def _pool(url):
-    from psycopg_pool import ConnectionPool
-
     with _lock:
         if url not in _pools:
-            pool = ConnectionPool(url, min_size=1, max_size=8, open=True, timeout=30, kwargs={"autocommit": True, "prepare_threshold": None})
-            _pools[url] = pool
+            _pools[url] = Pool(url, max_size=int(os.environ.get("DB_POOL_SIZE", "5")))
         return _pools[url]
 
 
@@ -354,9 +485,21 @@ def connect(url, schema=None):
     """A connection from the pool. `schema` (tests) points it at a private schema; production uses the default (`public`)."""
     pool = _pool(url)
     raw = pool.getconn()
-    # Only the Nexus schema: a table missing from it must fail loudly, never quietly resolve to a same-named table elsewhere.
-    raw.execute(f'SET search_path TO "{schema or "public"}"')
-    return PgConnection(raw, schema, release=pool.putconn)
+    search = f'SET search_path TO "{schema or "public"}"'     # only the Nexus schema: a missing table must fail, never resolve elsewhere
+    try:
+        try:
+            raw.execute(search)
+        except (psycopg.OperationalError, psycopg.InterfaceError):      # dropped by the server while it sat idle: replace it once
+            try:
+                raw.close()
+            except Exception:
+                pass
+            raw = pool._open()
+            raw.execute(search)
+    except Exception:
+        pool.putconn(raw)          # always hand it back (a broken one is discarded), or the pool slowly runs dry
+        raise
+    return PgConnection(raw, schema, release=pool.putconn, pool=pool)
 
 
 def make_schema(url, name):

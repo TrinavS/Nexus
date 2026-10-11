@@ -1,12 +1,13 @@
 import os
 import threading
 
-from flask import Flask, jsonify
+from flask import Flask, jsonify, request
 from flask_cors import CORS
 from werkzeug.exceptions import HTTPException
 
 from .src.ai import llm
 from .src.config import Config
+from .src.auth import init_auth
 from .src.db import init_db
 from .src.routes.agents import agents_bp
 from .src.routes.ai_routes import ai_bp
@@ -29,6 +30,7 @@ from .src.routes.analytics import analytics_bp
 from .src.routes.predictive import predictive_bp
 from .src.routes.nba import nba_bp
 from .src.routes.team import team_bp
+from .src.routes.auth_routes import auth_bp
 from .src.routes.recovery import recovery_bp
 
 
@@ -51,22 +53,30 @@ def _choose_database(app, overrides):
 def create_app(config=None):
     app = Flask(__name__)
     app.config.from_object(Config)
+    app.url_map.strict_slashes = False    # /api/agents and /api/agents/ are the same thing: a redirect would drop the sign-in token
     if config:
         app.config.update(config)
     _choose_database(app, config)
 
     CORS(app, resources={r"/api/*": {"origins": app.config["CORS_ORIGINS"]}})
     init_db(app)
+    init_auth(app)
     llm.configure(app.config)
     if app.config["OLLAMA_WARMUP"]:
         threading.Thread(target=llm.warm_up, daemon=True, name="ollama-warmup").start()
 
-    for bp in (health_bp, ai_bp, agents_bp, tasks_bp, team_bp, approvals_bp, audit_bp, workspace_bp, workflows_bp, crm_bp, billing_bp, marketing_bp, settings_bp, webinars_bp, public_bp, inbox_bp, inbox_public_bp, notifications_bp, analytics_bp, predictive_bp, orders_bp, nba_bp, inventory_bp, recovery_bp):
+    for bp in (health_bp, ai_bp, agents_bp, tasks_bp, team_bp, approvals_bp, audit_bp, workspace_bp, workflows_bp, crm_bp, billing_bp, marketing_bp, settings_bp, webinars_bp, public_bp, inbox_bp, inbox_public_bp, notifications_bp, analytics_bp, predictive_bp, orders_bp, nba_bp, inventory_bp, recovery_bp, auth_bp):
         app.register_blueprint(bp)
 
     if app.config["WORKFLOW_SCHEDULER"]:
         from .src.automation.engine import start_scheduler
         start_scheduler(app)
+
+    @app.after_request
+    def no_cache(res):
+        if request.path.startswith("/api/") and "Cache-Control" not in res.headers:
+            res.headers["Cache-Control"] = "no-store"        # live data, and a cached redirect once dropped the sign-in token
+        return res
 
     @app.errorhandler(HTTPException)
     def json_error(e):

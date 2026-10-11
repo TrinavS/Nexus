@@ -1,4 +1,5 @@
 from flask import Blueprint, abort, current_app, request
+from ..auth import user_name
 
 from .. import control, settings
 from ..ai.tools import TOOLS
@@ -34,14 +35,14 @@ def get_settings():
         "actionCatalog": [{"tool": t, "title": control.TITLES[t], "description": (TOOLS[t].doc.split(". ")[0].split(" args:")[0]).rstrip("."), "module": MODULE_OF.get(t, "General")}
                           for t in settings.WRITE_TOOLS],
         "alwaysReviewed": ALWAYS_REVIEWED,
-        "user": current_app.config["CURRENT_USER"],
+        "user": user_name(),
     }
 
 
 @settings_bp.put("")
 def update_settings():
     try:
-        values = settings.set_many(get_db(), request.get_json(silent=True) or {}, current_app.config["CURRENT_USER"])
+        values = settings.set_many(get_db(), request.get_json(silent=True) or {}, user_name())
     except settings.SettingsError as e:
         abort(400, str(e))
     return {"values": values}

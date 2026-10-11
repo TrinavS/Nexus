@@ -3,6 +3,7 @@ import json
 import secrets
 
 from flask import Blueprint, abort, current_app, request
+from ..auth import user_name
 
 from .. import billing, events as event_catalog
 from ..automation import ai_builder, catalog, definition, engine as automation
@@ -63,7 +64,7 @@ def _insert(db, name, description, nodes, agent="Sales Agent"):
     wid = _next_id(db)
     db.execute(
         "INSERT INTO workflows (id, name, description, status, agent, nodes_json, updated_by, updated_at, webhook_token) VALUES (?,?,?,?,?,?,?,?,?)",
-        (wid, name, description, "Draft", agent, json.dumps(nodes), current_app.config["CURRENT_USER"], now_iso(), secrets.token_urlsafe(24)),
+        (wid, name, description, "Draft", agent, json.dumps(nodes), user_name(), now_iso(), secrets.token_urlsafe(24)),
     )
     db.commit()
     return wid
@@ -175,7 +176,7 @@ def save_workflow(workflow_id):
         abort(400, str(e))
     db = get_db()
     db.execute("UPDATE workflows SET name = ?, description = ?, status = ?, nodes_json = ?, updated_by = ?, updated_at = ? WHERE id = ?",
-               (name, description, status, json.dumps(nodes), current_app.config["CURRENT_USER"], now_iso(), workflow_id))
+               (name, description, status, json.dumps(nodes), user_name(), now_iso(), workflow_id))
     db.commit()
     if auto:
         if status != "Active" and row["status"] == "Active":
@@ -190,7 +191,7 @@ def delete_workflow(workflow_id):
     row = _get(workflow_id)
     db = get_db()
     if _is_automation(row):        # waiting runs are cancelled (and their approvals closed); finished runs stay in the history
-        automation.cancel_all(db, workflow_id, current_app.config["CURRENT_USER"])
+        automation.cancel_all(db, workflow_id, user_name())
         busy = db.execute("SELECT COUNT(*) FROM workflow_runs WHERE workflow_id = ? AND status = 'running'", (workflow_id,)).fetchone()[0]
         if busy:
             abort(409, "A run is executing right now. Try again in a moment.")
@@ -226,10 +227,10 @@ def run_workflow(workflow_id):
             payload = automation.clean_payload((request.get_json(silent=True) or {}).get("payload"))
         except definition.DefinitionError as e:
             abort(400, str(e))
-        run_id = automation.start_run(current_app._get_current_object(), get_db(), row, "manual", payload, current_app.config["CURRENT_USER"], "Test run")
+        run_id = automation.start_run(current_app._get_current_object(), get_db(), row, "manual", payload, user_name(), "Test run")
         return {"runId": run_id}, 201
     task_id = start_run(get_db(), current_app._get_current_object(), row, json.loads(row["nodes_json"]),
-                        _payload(request.get_json(silent=True) or {}), current_app.config["CURRENT_USER"])
+                        _payload(request.get_json(silent=True) or {}), user_name())
     return {"taskId": task_id}, 201
 
 
@@ -338,7 +339,7 @@ def get_run(run_id):
 @workflows_bp.post("/runs/<int:run_id>/cancel")
 def cancel_run(run_id):
     try:
-        automation.cancel_run(get_db(), run_id, current_app.config["CURRENT_USER"])
+        automation.cancel_run(get_db(), run_id, user_name())
     except LookupError as e:
         abort(404, str(e))
     except ValueError as e:
@@ -349,7 +350,7 @@ def cancel_run(run_id):
 @workflows_bp.post("/runs/<int:run_id>/retry")
 def retry_run(run_id):
     try:
-        automation.retry_run(current_app._get_current_object(), get_db(), run_id, current_app.config["CURRENT_USER"])
+        automation.retry_run(current_app._get_current_object(), get_db(), run_id, user_name())
     except LookupError as e:
         abort(404, str(e))
     except ValueError as e:

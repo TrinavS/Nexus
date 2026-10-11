@@ -5,8 +5,8 @@ import { pages } from '../../data/navigation'
 import { api } from '../../api'
 import { useToast } from '../../context/toast'
 import { useApi } from '../../hooks/useApi'
-import { useMe } from '../../hooks/useMe'
 import { useSettings } from '../../hooks/useSettings'
+import AccountMenu from './AccountMenu'
 
 function Bell({ pending, teamPending }) {
   const navigate = useNavigate()
@@ -104,7 +104,6 @@ export default function Topbar({ onMenu = () => {}, menuOpen = false }) {
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const toast = useToast()
-  const me = useMe()
   const workspace = useSettings()?.values.workspace_name ?? 'Workspace'
   const { data: stats } = useApi('/api/dashboard/stats', { until: () => false, intervalMs: 5000 })
   const pending = stats?.pendingApprovals ?? 0
@@ -160,13 +159,7 @@ export default function Topbar({ onMenu = () => {}, menuOpen = false }) {
           <Icon name="help" />
         </button>
         <span className="top-divider" />
-        <button className="top-profile" onClick={() => navigate('/login')} aria-label="Sign out to demo login">
-          <div className="avatar">{me.initials}</div>
-          <span className="top-profile-name">{me.name}</span>
-          <span className="caret">
-            <Icon name="down" size={13} />
-          </span>
-        </button>
+        <AccountMenu />
       </div>
     </header>
   )

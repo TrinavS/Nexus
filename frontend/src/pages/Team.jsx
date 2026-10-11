@@ -6,6 +6,7 @@ import PageHeading from '../components/ui/PageHeading'
 import LoadState from '../components/ui/LoadState'
 import { useApi } from '../hooks/useApi'
 import { useToast } from '../context/toast'
+import { useAuth } from '../auth/context'
 
 function changed() {
   window.dispatchEvent(new Event('nexus:changed'))
@@ -252,7 +253,20 @@ function ApprovalQueue({ onOpen }) {
 }
 
 function PeoplePanel({ members, onAdd }) {
+  const auth = useAuth()
+  const canManage = auth.can('team.manage')
+  const { data: rolesData } = useApi('/api/auth/roles')
+  const roles = (rolesData?.roles ?? []).filter((r) => r.assignable)
   const toast = useToast()
+  async function setRole(member, role) {
+    try {
+      await api(`/api/auth/members/${member.id}/role`, { method: 'PUT', body: JSON.stringify({ role }) })
+      window.dispatchEvent(new Event('nexus:changed'))
+      toast(`${member.name} is now ${roles.find((r) => r.key === role)?.label || role}.`)
+    } catch (e) {
+      toast(e.message)
+    }
+  }
   async function toggle(member) {
     try {
       await api(`/api/team/members/${member.id}`, { method: 'PATCH', body: JSON.stringify({ active: !member.active }) })
@@ -260,7 +274,7 @@ function PeoplePanel({ members, onAdd }) {
       toast(member.active ? `${member.name} marked inactive` : `${member.name} reactivated`)
     } catch (e) { toast(e.message) }
   }
-  return <section className="card team-people-panel"><div className="team-board-head"><div><h2>People</h2><p>Manage who can own and receive team tasks.</p></div><button className="btn primary" onClick={onAdd}><Icon name="plus" /> Add teammate</button></div><div className="team-member-grid">{members.map((member) => <article className={'team-member-card' + (!member.active ? ' inactive' : '')} key={member.id}><div className="team-member-card-head"><span className="avatar purple">{member.initials}</span><span className={'team-member-active ' + (member.active ? 'active' : '')}>{member.active ? 'Active' : 'Inactive'}</span></div><h3>{member.name}</h3><p>{member.role}</p><a href={member.email ? `mailto:${member.email}` : undefined} className={!member.email ? 'no-email' : ''}>{member.email || 'No email added'}</a><div className="team-member-stats"><div><strong>{member.openTasks}</strong><span>Open</span></div><div><strong>{member.overdueTasks}</strong><span>Overdue</span></div><div><strong>{member.completedTasks}</strong><span>Done</span></div></div><button className="team-member-toggle" onClick={() => toggle(member)}>{member.active ? 'Mark inactive' : 'Reactivate member'} <Icon name="arrow" /></button></article>)}</div></section>
+  return <section className="card team-people-panel"><div className="team-board-head"><div><h2>People</h2><p>Manage who can own and receive team tasks.</p></div>{canManage ? <button className="btn primary" onClick={onAdd}><Icon name="plus" /> Add teammate</button> : null}</div><div className="team-member-grid">{members.map((member) => <article className={'team-member-card' + (!member.active ? ' inactive' : '')} key={member.id}><div className="team-member-card-head"><span className="avatar purple">{member.initials}</span><span className={'team-member-active ' + (member.active ? 'active' : '')}>{member.active ? 'Active' : 'Inactive'}</span></div><h3>{member.name}</h3><p>{member.role}</p><label className="team-access"><span>Access</span>{canManage && member.id !== auth.me?.id ? <select value={member.roleKey} onChange={(e) => setRole(member, e.target.value)} aria-label={`Access role for ${member.name}`}>{member.roleKey === 'pending' ? <option value="pending">Pending: no access</option> : null}{roles.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}</select> : <b>{member.accessRole}</b>}{member.signedUp ? null : <small> · hasn’t signed in</small>}</label><a href={member.email ? `mailto:${member.email}` : undefined} className={!member.email ? 'no-email' : ''}>{member.email || 'No email added'}</a><div className="team-member-stats"><div><strong>{member.openTasks}</strong><span>Open</span></div><div><strong>{member.overdueTasks}</strong><span>Overdue</span></div><div><strong>{member.completedTasks}</strong><span>Done</span></div></div><button className="team-member-toggle" onClick={() => toggle(member)}>{member.active ? 'Mark inactive' : 'Reactivate member'} <Icon name="arrow" /></button></article>)}</div></section>
 }
 
 export default function Team() {

@@ -3,6 +3,7 @@ import io
 import json
 
 from flask import Blueprint, Response, abort, current_app, request
+from ..auth import user_name
 
 from .. import audit, billing, control, marketing, webinars
 from ..ai.agent import SAFE_RETRY_TOOLS, execute_plan, retry_task, start_task
@@ -164,11 +165,11 @@ def create_task():
     task_id, now = next_task_id(db), now_iso()
     db.execute(
         "INSERT INTO tasks (id, name, agent_id, created_by, status, started_at, updated_at, request) VALUES (?,?,?,?,?,?,?,?)",
-        (task_id, text if len(text) <= 80 else text[:77] + "…", None, current_app.config["CURRENT_USER"], "In Progress", now, now, text),
+        (task_id, text if len(text) <= 80 else text[:77] + "…", None, user_name(), "In Progress", now, now, text),
     )
     db.execute("INSERT INTO task_messages (task_id, role, content, created_at) VALUES (?,?,?,?)", (task_id, "user", text, now))
     db.commit()
-    audit.log(db, current_app.config["CURRENT_USER"], "Nexus", "Task created", text[:80], "Success", text[:200], "send", task_id, "system")
+    audit.log(db, user_name(), "Nexus", "Task created", text[:80], "Success", text[:200], "send", task_id, "system")
 
     start_task(current_app._get_current_object(), task_id)
     return get_task(task_id), 201
@@ -177,13 +178,13 @@ def create_task():
 @tasks_bp.post("/<task_id>/retry")
 def retry(task_id):
     try:
-        result = retry_task(current_app._get_current_object(), task_id, current_app.config["CURRENT_USER"])
+        result = retry_task(current_app._get_current_object(), task_id, user_name())
     except LookupError as e:
         abort(404, str(e))
     except ValueError as e:
         task = get_db().execute("SELECT name, agent_id FROM tasks WHERE id = ?", (task_id,)).fetchone()
         agent = get_db().execute("SELECT name FROM agents WHERE id = ?", (task["agent_id"],)).fetchone() if task and task["agent_id"] else None
-        audit.log(get_db(), current_app.config["CURRENT_USER"], agent["name"] if agent else "Nexus Agent",
+        audit.log(get_db(), user_name(), agent["name"] if agent else "Nexus Agent",
                   "Task retry denied", task["name"] if task else task_id, "Denied", str(e), "shield", task_id, "action")
         abort(409, str(e))
     return result, 202
@@ -197,10 +198,10 @@ def rollback(task_id):
         abort(404, "Task not found")
     options = _rollback_options(db, task)
     if not options:
-        audit.log(db, current_app.config["CURRENT_USER"], "Nexus", "Task rollback denied", task["name"], "Denied",
+        audit.log(db, user_name(), "Nexus", "Task rollback denied", task["name"], "Denied",
                   "No unchanged, unpublished drafts from this task were eligible for rollback.", "shield", task_id, "action")
         abort(409, "There are no unchanged, unpublished drafts from this task that can be safely rolled back.")
-    user, removed = current_app.config["CURRENT_USER"], []
+    user, removed = user_name(), []
     for item in options:
         fresh_task = db.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
         if not any(current["type"] == item["type"] and current["id"] == item["id"]
@@ -237,14 +238,14 @@ def _plan_call(fn, *args):
 
 @tasks_bp.patch("/<task_id>/plan")
 def edit_plan(task_id):
-    out = _plan_call(control.edit_plan, get_db(), task_id, request.get_json(silent=True) or {}, current_app.config["CURRENT_USER"])
+    out = _plan_call(control.edit_plan, get_db(), task_id, request.get_json(silent=True) or {}, user_name())
     return out if isinstance(out, tuple) else get_task(task_id)
 
 
 @tasks_bp.post("/<task_id>/execute")
 def execute(task_id):
     body = request.get_json(silent=True) or {}
-    out = _plan_call(control.authorise, get_db(), task_id, str(body.get("planHash") or ""), current_app.config["CURRENT_USER"])
+    out = _plan_call(control.authorise, get_db(), task_id, str(body.get("planHash") or ""), user_name())
     if isinstance(out, tuple):
         return out
     execute_plan(current_app._get_current_object(), task_id)
@@ -254,7 +255,7 @@ def execute(task_id):
 @tasks_bp.post("/<task_id>/reject-plan")
 def reject_plan(task_id):
     note = str((request.get_json(silent=True) or {}).get("note") or "").strip()[:300]
-    out = _plan_call(control.reject_plan, get_db(), task_id, current_app.config["CURRENT_USER"], note)
+    out = _plan_call(control.reject_plan, get_db(), task_id, user_name(), note)
     return out if isinstance(out, tuple) else get_task(task_id)
 
 

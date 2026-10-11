@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from flask import current_app
+from ..auth import user_name
 
 from .. import billing, crm, inventory, events, marketing, webinars, team as team_tasks
 from ..timefmt import ago, day_label, now_iso
@@ -191,7 +192,7 @@ def create_invoice(args, ctx, db):
     number = f"INV-{last + 1}"
     contact = crm.find_by_company(db, customer) or db.execute("SELECT * FROM contacts WHERE name = ? COLLATE NOCASE LIMIT 1", (customer,)).fetchone()
     db.execute("INSERT INTO customer_invoices (number, customer, contact_id, amount_cents, created_by, created_at, task_id, action_id) VALUES (?,?,?,?,?,?,?,?)",
-               (number, customer, contact["id"] if contact else None, round(amount * 100), ctx.get("actor") or current_app.config["CURRENT_USER"], now_iso(), ctx.get("task_id"), action_id))
+               (number, customer, contact["id"] if contact else None, round(amount * 100), ctx.get("actor") or user_name(), now_iso(), ctx.get("task_id"), action_id))
     db.commit()
     events.emit(db, "invoice.created", {"number": number, "customer": customer, "amount": amount, "contact_id": contact["id"] if contact else ""})
     if contact:
@@ -223,7 +224,7 @@ def create_team_task(args, ctx, db):
     task_id = team_tasks.create_task(
         db, title=title, description=args.get("description", ""), priority=args.get("priority", "medium"),
         due_at=args.get("due_at"), assignee=args.get("assignee"),
-        created_by=current_app.config["CURRENT_USER"], source=f"AI agent · {agent}",
+        created_by=user_name(), source=f"AI agent · {agent}",
         action_id=ctx.get("action_id"),
     )
     ctx["team_task_id"] = task_id
@@ -426,7 +427,7 @@ def create_contact(args, ctx, db):
     if dup:
         raise ValueError(f"{dup['name']} ({dup['company']}) is already in the CRM, so nobody was added.")
     billing.enforce(db, "contacts")
-    user = current_app.config["CURRENT_USER"]
+    user = user_name()
     cid = crm.add_contact(db, name, company, email, phone, stage, user, "Nexus Agent" if not ctx.get("actor") else f"Automation: {ctx['actor']}"[:60], action_id=ctx.get("action_id"))
     crm.log_activity(db, cid, "created", f"Added to the CRM as {stage.lower()} by " + (f"the automation “{ctx['actor']}”" if ctx.get("actor") else "the Nexus agent"), ctx.get("task_id"), "Nexus")
     ctx["contact_id"] = cid

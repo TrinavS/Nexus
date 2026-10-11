@@ -54,7 +54,9 @@ class CleanWorkspace(unittest.TestCase):
         self.assertNotIn("Demo state", " ".join(i["status"] for i in integrations.values()))   # no invented "connected" claims
 
     def test_me(self):
-        self.assertEqual(self.get("/api/me"), {"name": "Sarah Chen", "initials": "SC", "role": "Workspace admin"})
+        me = self.get("/api/me")          # demo mode (sign-in off): the configured person, acting as Owner
+        self.assertEqual((me["name"], me["initials"], me["role"], me["roleKey"], me["authRequired"]), ("Sarah Chen", "SC", "Owner", "owner", False))
+        self.assertIn("settings.edit", me["permissions"])
 
     def test_stats_and_agent_status_follow_real_work(self):
         self.run_task("Hello", ("Completed",))

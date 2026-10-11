@@ -1,4 +1,5 @@
 from flask import Blueprint, abort, current_app, request
+from ..auth import role_key, user_name
 
 from ..db import get_db
 from ..timefmt import day_label
@@ -50,9 +51,12 @@ def list_approvals():
 
 
 def _decide(approval_id, approve):
+    row = get_db().execute("SELECT person FROM approvals WHERE id = ?", (approval_id,)).fetchone()
+    if row and current_app.config.get("AUTH_REQUIRED") and row["person"] == user_name() and role_key() != "owner":
+        abort(403, "You can't decide your own request. Another approver has to.")      # owners may, and the audit trail flags it
     note = str((request.get_json(silent=True) or {}).get("note") or "").strip()[:300]
     try:
-        row = decide(get_db(), current_app._get_current_object(), approval_id, approve, current_app.config["CURRENT_USER"], note,
+        row = decide(get_db(), current_app._get_current_object(), approval_id, approve, user_name(), note,
                      str((request.get_json(silent=True) or {}).get("planHash") or "") or None)
     except ApprovalError as e:
         abort(e.status, str(e))
