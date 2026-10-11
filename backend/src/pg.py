@@ -245,13 +245,7 @@ class PgConnection:
     def clone(self, timeout=4):
         """A second connection from the same pool, so independent queries can run side by side (each waits on the network separately).
         Raises PoolTimeout quickly if none is free: the caller then does the work on this connection instead of waiting."""
-        raw = self._pool.getconn(timeout)
-        try:
-            self._pool.use_schema(raw, self.schema)
-        except Exception:
-            self._pool.putconn(raw)
-            raise
-        return PgConnection(raw, self.schema, release=self._pool.putconn, pool=self._pool)
+        return PgConnection(self._pool.checkout(self.schema, timeout), self.schema, release=self._pool.putconn, pool=self._pool)
 
     def _revive(self):
         """The server dropped this connection between requests. Replace it in place (this object keeps its pool slot)."""
@@ -459,6 +453,23 @@ class Pool:
             conn._nexus_schema = schema
         return conn
 
+    def checkout(self, schema, timeout=None):
+        """A connection pointed at `schema`. One the server dropped while it sat idle is replaced once, right here."""
+        raw = self.getconn(timeout)
+        try:
+            try:
+                self.use_schema(raw, schema)
+            except (psycopg.OperationalError, psycopg.InterfaceError):
+                try:
+                    raw.close()
+                except Exception:
+                    pass
+                raw = self.use_schema(self._open(), schema)
+        except Exception:
+            self.putconn(raw)
+            raise
+        return raw
+
     def getconn(self, timeout=None):
         if not self._slots.acquire(timeout=self.timeout if timeout is None else timeout):
             raise PoolTimeout(f"couldn't get a database connection after {self.timeout} seconds (all {self.max_size} are busy)")
@@ -541,13 +552,7 @@ def _pool(url, schema=None):
 def connect(url, schema=None):
     """A connection from the pool for this schema (`schema` is a test's private one; production uses `public`)."""
     pool = _pool(url, schema)
-    raw = pool.getconn()
-    try:
-        pool.use_schema(raw, schema)
-    except Exception:
-        pool.putconn(raw)
-        raise
-    return PgConnection(raw, schema, release=pool.putconn, pool=pool)
+    return PgConnection(pool.checkout(schema), schema, release=pool.putconn, pool=pool)
 
 
 def make_schema(url, name):
