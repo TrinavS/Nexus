@@ -23,16 +23,26 @@ const agentIcons = {
   'Scheduling Agent': 'calendar',
 }
 
-const examples = [
-  'How many contacts are in Negotiation?',
-  'What is our billing usage this period?',
-  'Are there any urgent conversations in the inbox?',
-  'Add a contact Jane Doe from Acme Corp jane@acme.example',
-  'Create an invoice for Northstar Studio for ₹750',
-  'Check the contacts in Proposal sent and draft a campaign for them',
-  'Plan a webinar about our reporting dashboard',
-  'Follow up with last week’s leads',
-  'Refund invoice INV-2084',
+// Starter requests, grouped by what Nexus does with them, so the first screen explains the three kinds of work.
+const starters = [
+  {
+    title: 'Ask about your business',
+    blurb: 'Answers come straight from your records.',
+    icon: 'search',
+    items: ['How many contacts are in Negotiation?', 'What is our billing usage this period?', 'Are there any urgent conversations in the inbox?'],
+  },
+  {
+    title: 'Get something done',
+    blurb: 'Nexus acts within your limits and asks first when it matters.',
+    icon: 'bolt',
+    items: ['Add a contact Jane Doe from Acme Corp jane@acme.example', 'Create an invoice for Northstar Studio for ₹750', 'Refund invoice INV-2084'],
+  },
+  {
+    title: 'Plan and follow up',
+    blurb: 'Multi-step work across modules, reviewed before it runs.',
+    icon: 'workflow',
+    items: ['Check the contacts in Proposal sent and draft a campaign for them', 'Plan a webinar about our reporting dashboard', 'Follow up with last week’s leads'],
+  },
 ]
 
 function Message({ user, children, time, initials }) {
@@ -154,15 +164,28 @@ export default function CommandCenter() {
           <div className="chat-body">
             {error ? <div style={{ color: '#b42318', fontSize: 11 }}>Couldn’t load this task: {error}</div> : null}
             {!taskId ? (
-              <div style={{ textAlign: 'center', marginTop: 36 }}>
-                <div style={{ color: '#7b8392', fontSize: 11, marginBottom: 12 }}>
-                  Ask a question about your business or describe what you want done. Nexus plans it, runs it, and pauses for you when needed. Follow-ups work too (“and what about Qualified?”). Try one:
-                </div>
-                <div className="chip-row" style={{ justifyContent: 'center' }}>
-                  {examples.map((x) => (
-                    <button key={x} className="suggest-chip" onClick={() => startTask(x)}>
-                      ✦ &nbsp;{x}
-                    </button>
+              <div className="starters">
+                <h3>What should we work on?</h3>
+                <p>Describe it in your own words. Nexus plans the steps, runs them across modules, and pauses for you when something needs approval.</p>
+                <div className="starter-groups">
+                  {starters.map((g) => (
+                    <div className="starter-group" key={g.title}>
+                      <div className="starter-head">
+                        <span className="agent-icon">
+                          <Icon name={g.icon} />
+                        </span>
+                        <div>
+                          <b>{g.title}</b>
+                          <small>{g.blurb}</small>
+                        </div>
+                      </div>
+                      {g.items.map((x) => (
+                        <button key={x} className="starter" onClick={() => startTask(x)}>
+                          {x}
+                          <Icon name="arrow" size={13} />
+                        </button>
+                      ))}
+                    </div>
                   ))}
                 </div>
               </div>

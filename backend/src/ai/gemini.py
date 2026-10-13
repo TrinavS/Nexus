@@ -1,5 +1,6 @@
 """Small Gemini REST client. Uses the stdlib so the app has no extra SDK dependency."""
 import json
+import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -7,6 +8,16 @@ import urllib.request
 from .ollama import OllamaBadOutput, OllamaError, OllamaUnavailable
 
 API_ROOT = "https://generativelanguage.googleapis.com/v1beta"
+
+
+def _tls_context():
+    """Some Python installs (python.org builds on macOS) ship without root certificates, so every HTTPS call fails verification.
+    Use certifi's bundle when it is installed; otherwise the system default."""
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        return ssl.create_default_context()
 
 
 class GeminiError(OllamaError):
@@ -34,7 +45,7 @@ def _request(api_key, path, payload=None, timeout=120):
     headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
     req = urllib.request.Request(API_ROOT + path, data=body, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as response:
+        with urllib.request.urlopen(req, timeout=timeout, context=_tls_context()) as response:
             return json.loads(response.read())
     except urllib.error.HTTPError as exc:
         try:

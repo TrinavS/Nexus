@@ -28,6 +28,27 @@ def start_task(app, task_id):
     _spawn(app, task_id, "plan")
 
 
+def recover_orphans(app, started_at):
+    """A restart (deploy, crash, dev reload) kills the background threads that were running tasks, which would leave them 'In Progress' forever.
+    At startup, take every such task that nothing in this process has touched: one still being planned is planned again; one part-way
+    through is marked Failed with what finished kept, so it can be retried from the failed step. Claiming a task is atomic, so two processes can't both do it."""
+    db = connect(app.config["DATABASE_PATH"])
+    try:
+        for t in db.execute("SELECT id, plan_json, updated_at FROM tasks WHERE status = 'In Progress' AND updated_at < ?", (started_at,)).fetchall():
+            claimed = db.execute("UPDATE tasks SET updated_at = ? WHERE id = ? AND status = 'In Progress' AND updated_at = ?", (now_iso(), t["id"], t["updated_at"])).rowcount
+            db.commit()
+            if not claimed:
+                continue
+            if t["plan_json"] is None:
+                start_task(app, t["id"])
+            else:
+                _fail(db, t["id"], "The server restarted while this task was running. Steps that finished were kept; retry it to continue from the failed step.")
+    except Exception:
+        app.logger.exception("Could not recover interrupted tasks")
+    finally:
+        db.close()
+
+
 def execute_plan(app, task_id):
     """A person reviewed the plan and said go: run it from the first step."""
     _spawn(app, task_id, "exec")
@@ -145,7 +166,7 @@ _REQUIRED = {
     "get_invoice": ("invoice_id",), "issue_refund": ("invoice_id", "amount"),
     "create_invoice": ("customer", "amount"), "send_discount_offer": ("customer", "discount_pct"),
     "create_event": ("title", "when"), "create_team_task": ("title",),
-    "create_contact": ("name", "company"), "create_campaign_draft": ("query",),
+    "create_contact": ("name",), "create_campaign_draft": ("query",),
     "create_webinar_draft": ("query",),
 }
 

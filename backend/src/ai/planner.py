@@ -48,12 +48,29 @@ class PlanError(Exception):
     pass
 
 
+_COMPLEX = re.compile(r"\b(and|then|also|after|invoice|campaign|webinar|follow[- ]?up|email them|send|refund|discount)\b", re.I)
+
+
+def _quick_plan(text):
+    """Requests simple enough that the rules read them exactly: adding one person to the CRM. Anything with extra asks goes to the model."""
+    if len(text) > 200 or _COMPLEX.search(text.replace("and Co", "")):
+        return None
+    plan = fallback_plan(text)
+    step = plan["steps"][0]
+    if plan["agent"] == "Nexus Agent" and len(plan["steps"]) == 1 and step["tool"] == "create_contact" and step["args"].get("name"):
+        return plan
+    return None
+
+
 def make_plan(text, history=""):
     """Returns (plan, source). `source` says who produced it, for the audit log.
 
     A malformed model reply gets one retry with the problem spelled out; an unreachable model goes
     straight to the rule-based fallback.
     """
+    quick = _quick_plan(text)
+    if quick:    # a plain "add X as a lead" is parsed exactly by the rules; asking the model adds seconds and a chance to fail
+        return validate_plan(quick, text), "rule-based (fast path)"
     system = planner_system_prompt()
     if history:   # earlier requests in this conversation, so "send them an invoice" can be resolved
         system += "\n\nRecent conversation, oldest first (use it only to resolve words like 'them', 'that campaign', 'the same customer'):\n" + history
@@ -191,6 +208,18 @@ _MODULES = [  # first match wins
 _NAME = r"([A-Z][\w&'.-]*(?:\s+[A-Z][\w&'.-]*)*)"
 
 
+_NOT_A_NAME = {"crm", "nexus", "lead", "contact", "new", "a", "an", "the"}
+
+
+def _contact_name(text):
+    """The person being added: after 'lead/contact (named)' ("add a lead named Jane Doe"), or straight after the verb ("add Ravi Kumar from Zenith as a lead")."""
+    for pattern in (r"(?:contact|lead)\s+(?:called |named )?" + _NAME, r"\b(?i:add|create|save|register)\s+(?i:an?\s+)?(?i:new\s+)?(?i:crm\s+)?(?i:contact\s+|lead\s+)?(?i:called\s+|named\s+)?" + _NAME):
+        m = re.search(pattern, text)
+        if m and m.group(1).lower() not in _NOT_A_NAME and not crm.match_stage(m.group(1)):
+            return m.group(1)
+    return None
+
+
 def _days(t):
     m = re.search(r"(?:last|past)\s+(\d+)\s+days?", t)
     if m:
@@ -220,9 +249,8 @@ def _module_plan(text, t, invoice_id, amount, customer):
     stage = _stage(t)
 
     # add a person to the CRM (optionally followed by an invoice for them)
-    if re.search(r"\b(add|create|new|save)\b.*\b(contact|lead)\b", t) and "campaign" not in t:
-        m = re.search(r"(?:contact|lead)\s+(?:called |named )?" + _NAME, text)
-        name = m.group(1) if m else None
+    if (re.search(r"\b(add|create|new|save|register)\b.*\b(contact|lead)\b", t) or re.search(r"\b(add|save|register)\b.*\b(to|in|into)\s+(the\s+)?crm\b", t)) and "campaign" not in t:
+        name = _contact_name(text)
         c = re.search(r"\b(?:at|from|of|company)\s+" + _NAME, text)
         company = c.group(1) if c else None
         if name and company and name.endswith(company):

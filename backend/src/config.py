@@ -37,6 +37,9 @@ class Config:
     OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:7b")
     GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
     GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash").strip()
+    # Tried in order when the main model is overloaded (HTTP 503) or hangs; the whole AI call is capped at GEMINI_BUDGET seconds.
+    GEMINI_FALLBACK_MODELS = [m.strip() for m in os.getenv("GEMINI_FALLBACK_MODELS", "gemini-3.5-flash,gemini-3.1-flash-lite").split(",") if m.strip()]
+    GEMINI_BUDGET = int(os.getenv("GEMINI_BUDGET", "25"))
 
     # Create demo tasks/approvals/audit events on first run (workspace config is always created)
     SEED_DEMO_DATA = os.getenv("SEED_DEMO_DATA", "0") == "1"

@@ -6,6 +6,8 @@ from flask_cors import CORS
 from werkzeug.exceptions import HTTPException
 
 from .src.ai import llm
+from .src.ai.agent import recover_orphans
+from .src.timefmt import now_iso
 from .src.config import Config
 from .src.auth import init_auth
 from .src.cache import init_cache
@@ -51,6 +53,12 @@ def _choose_database(app, overrides):
         raise RuntimeError("DB_BACKEND=postgres needs DATABASE_URL (set it in .env).")
 
 
+def _is_connection_problem(exc):
+    """True when the error is the database (or its connection pool) being briefly unreachable rather than a bug."""
+    names = {c.__name__ for c in type(exc).__mro__}
+    return bool(names & {"OperationalError", "InterfaceError", "PoolTimeout", "PoolClosed", "AdminShutdown", "ConnectionTimeout"})
+
+
 def create_app(config=None):
     app = Flask(__name__)
     app.config.from_object(Config)
@@ -72,6 +80,11 @@ def create_app(config=None):
     for bp in (health_bp, ai_bp, agents_bp, tasks_bp, team_bp, approvals_bp, audit_bp, workspace_bp, workflows_bp, crm_bp, billing_bp, marketing_bp, settings_bp, webinars_bp, public_bp, inbox_bp, inbox_public_bp, notifications_bp, analytics_bp, predictive_bp, orders_bp, nba_bp, inventory_bp, recovery_bp, auth_bp):
         app.register_blueprint(bp)
 
+    if not config:    # a real start, not a test app: pick up tasks a restart left half-done
+        timer = threading.Timer(3, recover_orphans, args=(app, now_iso()))     # after startup, so a slow database can't delay serving requests
+        timer.daemon = True
+        timer.start()
+
     if app.config["WORKFLOW_SCHEDULER"]:
         from .src.automation.engine import start_scheduler
         start_scheduler(app)
@@ -85,6 +98,14 @@ def create_app(config=None):
     @app.errorhandler(HTTPException)
     def json_error(e):
         return jsonify(error=e.description), e.code
+
+    @app.errorhandler(Exception)
+    def unexpected_error(e):
+        """Anything not already a clean error: log the cause, and answer in JSON so the page can show a real message instead of 'Request failed (500)'."""
+        app.logger.exception("Unhandled error on %s %s", request.method, request.path)
+        if _is_connection_problem(e):
+            return jsonify(error="The database didn't answer just now. Please try again in a moment."), 503
+        return jsonify(error="Something went wrong on our side. Nothing was lost; please try again. If it keeps happening, the cause is in the server log."), 500
 
     return app
 

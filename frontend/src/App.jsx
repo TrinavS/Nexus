@@ -13,6 +13,7 @@ import Integrations from './pages/Integrations'
 import Knowledge from './pages/Knowledge'
 import Inbox from './pages/Inbox'
 import Crm from './pages/Crm'
+import ContactPage from './pages/ContactPage'
 import Inventory from './pages/Inventory'
 import Billing from './pages/Billing'
 import Marketing from './pages/Marketing'
@@ -47,6 +48,7 @@ export default function App() {
         <Route path="/recovery" element={<LeadRecovery />} />
         <Route path="/analytics" element={<BusinessIntelligence />} />
         <Route path="/crm" element={<Crm />} />
+        <Route path="/crm/:id" element={<ContactPage />} />
         <Route path="/marketing" element={<Marketing />} />
         <Route path="/marketing/:id" element={<CampaignDetail />} />
         <Route path="/webinars" element={<Webinars />} />

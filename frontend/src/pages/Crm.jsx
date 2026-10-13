@@ -1,12 +1,11 @@
 import { useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import Icon from '../icons/Icon'
 import LoadState from '../components/ui/LoadState'
 import Metric from '../components/ui/Metric'
 import PageHeading from '../components/ui/PageHeading'
 import AddContactModal from '../components/crm/AddContactModal'
-import ContactPanel from '../components/crm/ContactPanel'
 import StageTag from '../components/crm/StageTag'
 import { initials, money } from '../components/crm/crmFormat'
 import { useToast } from '../context/toast'
@@ -17,7 +16,8 @@ const PAGE = 50
 
 export default function Crm() {
   const toast = useToast()
-  const [params, setParams] = useSearchParams()
+  const navigate = useNavigate()
+  const [params] = useSearchParams()
   const [view, setView] = useState('list')
   const [search, setSearch] = useState('')
   const [stage, setStage] = useState('')
@@ -36,7 +36,7 @@ export default function Crm() {
   const { data, loading, error } = useApi('/api/crm/contacts?' + q)
   const contacts = data?.contacts ?? []
 
-  const open = (id) => setParams(id ? { contact: id } : {})
+  const open = (id) => navigate('/crm/' + id)
   const changed = () => window.dispatchEvent(new Event('nexus:changed'))
 
   async function removeSamples() {
@@ -49,6 +49,9 @@ export default function Crm() {
       toast(e.message)
     }
   }
+
+  // Older links (inbox, orders, lead recovery) use /crm?contact=ID; they now land on the contact's own page.
+  if (openId) return <Navigate to={'/crm/' + openId} replace />
 
   return (
     <>
@@ -213,7 +216,6 @@ export default function Crm() {
         )}
       </LoadState>
 
-      {openId ? <ContactPanel key={openId} id={openId} stages={stages} onClose={() => open(null)} /> : null}
       {adding ? (
         <AddContactModal
           stages={stages}

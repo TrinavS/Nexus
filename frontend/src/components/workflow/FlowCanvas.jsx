@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import Icon from '../../icons/Icon'
 import { INSERTABLE, TYPES, summary } from './nodeTypes'
 
@@ -18,7 +18,7 @@ function AddMenu({ index, nodes, onPick, onClose }) {
   }, [onClose])
 
   return (
-    <div className="wf-add-menu" ref={ref} role="menu">
+    <div className="wf-add-menu fc-menu" ref={ref} role="menu">
       {INSERTABLE.map((type) => {
         const t = TYPES[type]
         const blocked = type === 'condition' && lastIsEnd
@@ -38,6 +38,7 @@ function AddMenu({ index, nodes, onPick, onClose }) {
   )
 }
 
+// The workflow as a left-to-right graph: each step is a card, joined by arrows that double as "insert a step here" buttons.
 export default function FlowCanvas({ nodes, selectedId, issues, onSelect, onInsert }) {
   const [menuAt, setMenuAt] = useState(null)
   const issueById = {}
@@ -49,92 +50,64 @@ export default function FlowCanvas({ nodes, selectedId, issues, onSelect, onInse
     if (n.type === 'condition') for (let j = i + 1; j <= i + (n.config.skip || 1) && j < nodes.length; j++) skipped.add(nodes[j].id)
   })
 
+  const pick = (i) => (type) => {
+    setMenuAt(null)
+    onInsert(i, type)
+  }
+
   return (
-    <div>
-      {nodes.map((n, i) => {
-        const t = TYPES[n.type]
-        const last = i === nodes.length - 1
-        const warn = issueById[n.id]
-        return (
-          <div key={n.id}>
-            <div className={'wf-step' + (last ? ' last' : '') + (skipped.has(n.id) ? ' skipzone' : '')}>
-              <div className="wf-rail">
-                <span className="wf-num">{i + 1}</span>
-                <span className="wf-line" />
-              </div>
-              <div>
-                {skipped.has(n.id) ? <div className="wf-skiptag">↳ skipped when the rule above isn’t met</div> : null}
-                <button className={'wf-card' + (selectedId === n.id ? ' selected' : '')} onClick={() => onSelect(n.id)} aria-label={`Step ${i + 1}: ${n.name}`}>
+    <div className="fc" role="list" aria-label="Workflow steps">
+      <div className="fc-row">
+        {nodes.map((n, i) => {
+          const t = TYPES[n.type]
+          const last = i === nodes.length - 1
+          const warn = issueById[n.id]
+          return (
+            <Fragment key={n.id}>
+              <div className="fc-cell" role="listitem">
+                <button
+                  className={'fc-card' + (selectedId === n.id ? ' selected' : '') + (skipped.has(n.id) ? ' skipzone' : '') + (warn ? ' warn' : '')}
+                  onClick={() => onSelect(n.id)}
+                  aria-label={`Step ${i + 1}: ${n.name}`}
+                >
+                  <span className="fc-num">{i + 1}</span>
                   <span className={'agent-icon ' + t.color}>
-                    <Icon name={t.icon} />
-                  </span>
-                  <span className="wf-card-body">
-                    <span className="wf-card-top">
-                      <span className="wf-card-title">{n.name || 'Untitled step'}</span>
-                      <span className="wf-type">{t.label}</span>
-                    </span>
-                    {n.detail ? <span className="wf-card-detail" style={{ display: 'block' }}>{n.detail}</span> : null}
-                    <span className={'wf-chip' + (n.type === 'approval' && !n.config.required ? ' off' : '')}>{summary(n)}</span>
-                    {n.type === 'condition' ? (
-                      <span className="wf-branch" style={{ display: 'flex' }}>
-                        <span className="yes">✓ Met → continue</span>
-                        <span className="no">✗ Not met → skip next {n.config.skip}</span>
-                      </span>
-                    ) : null}
+                    <Icon name={t.icon} size={24} />
                   </span>
                   {warn ? (
-                    <span className="wf-warn" title={warn.join('\n')}>
-                      <Icon name="help" size={15} />
+                    <span className="fc-warn" title={warn.join('\n')}>
+                      <Icon name="alert" size={13} />
                     </span>
                   ) : null}
                 </button>
-              </div>
-            </div>
-            {!last ? (
-              <div className="wf-gap">
-                <div className="wf-rail">
-                  <span className="wf-line" style={{ margin: 0 }} />
-                  <button
-                    className={'wf-add' + (menuAt === i ? ' open' : '')}
-                    aria-label={`Add a step after step ${i + 1}`}
-                    onClick={() => setMenuAt(menuAt === i ? null : i)}
-                  >
-                    <Icon name="plus" />
-                  </button>
+                <div className="fc-label">
+                  <b>{n.name || 'Untitled step'}</b>
+                  <small>{t.label}</small>
+                  <em>{summary(n)}</em>
+                  {n.type === 'condition' ? <span className="fc-branch">Not met: skip next {n.config.skip}</span> : null}
+                  {skipped.has(n.id) ? <span className="fc-branch skip">↳ only if the rule is met</span> : null}
                 </div>
-                {menuAt === i ? (
-                  <AddMenu
-                    index={i}
-                    nodes={nodes}
-                    onClose={() => setMenuAt(null)}
-                    onPick={(type) => {
-                      setMenuAt(null)
-                      onInsert(i, type)
-                    }}
-                  />
-                ) : null}
               </div>
-            ) : null}
-          </div>
-        )
-      })}
-      <div className="wf-end" style={{ position: 'relative' }}>
-        <button className="btn small" onClick={() => setMenuAt(nodes.length - 1)}>
-          <Icon name="plus" /> Add step
-        </button>
-        {menuAt === nodes.length - 1 ? (
-          <div style={{ position: 'absolute', top: 36, left: '50%', transform: 'translateX(-50%)' }}>
-            <AddMenu
-              index={nodes.length - 1}
-              nodes={nodes}
-              onClose={() => setMenuAt(null)}
-              onPick={(type) => {
-                setMenuAt(null)
-                onInsert(nodes.length - 1, type)
-              }}
-            />
-          </div>
-        ) : null}
+              {!last ? (
+                <div className="fc-link">
+                  <i className="fc-line" />
+                  <button className={'fc-add' + (menuAt === i ? ' open' : '')} aria-label={`Add a step after step ${i + 1}`} onClick={() => setMenuAt(menuAt === i ? null : i)}>
+                    <Icon name="plus" size={13} />
+                  </button>
+                  <i className="fc-line arrow" />
+                  {menuAt === i ? <AddMenu index={i} nodes={nodes} onClose={() => setMenuAt(null)} onPick={pick(i)} /> : null}
+                </div>
+              ) : null}
+            </Fragment>
+          )
+        })}
+        <div className="fc-link end">
+          <i className="fc-line short" />
+          <button className={'fc-add' + (menuAt === nodes.length - 1 ? ' open' : '')} aria-label="Add a step at the end" onClick={() => setMenuAt(menuAt === nodes.length - 1 ? null : nodes.length - 1)}>
+            <Icon name="plus" size={13} />
+          </button>
+          {menuAt === nodes.length - 1 ? <AddMenu index={nodes.length - 1} nodes={nodes} onClose={() => setMenuAt(null)} onPick={pick(nodes.length - 1)} /> : null}
+        </div>
       </div>
     </div>
   )

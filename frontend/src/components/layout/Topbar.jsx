@@ -109,7 +109,7 @@ export default function Topbar({ onMenu = () => {}, menuOpen = false }) {
   const pending = stats?.pendingApprovals ?? 0
   const teamPending = stats?.pendingTeamApprovals ?? 0
   const searchRef = useRef(null)
-  const current = pages.find((p) => p.path === pathname) || pages[0]
+  const current = pages.find((p) => (p.path === '/' ? pathname === '/' : pathname === p.path || pathname.startsWith(p.path + '/'))) || pages[0]
 
   useEffect(() => {
     const onKey = (e) => {

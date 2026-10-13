@@ -10,7 +10,7 @@ import { RunDrawer } from '../components/automation/RunLog'
 import FlowCanvas from '../components/workflow/FlowCanvas'
 import NewWorkflowModal from '../components/workflow/NewWorkflowModal'
 import NodeInspector from '../components/workflow/NodeInspector'
-import RunsPanel from '../components/workflow/RunsPanel'
+import RunsPanel, { RunStats } from '../components/workflow/RunsPanel'
 import TestRunModal from '../components/workflow/TestRunModal'
 import TriggerPanel from '../components/workflow/TriggerPanel'
 import { newNode, normalize, problems } from '../components/workflow/nodeTypes'
@@ -315,28 +315,32 @@ export default function Workflows() {
                 </div>
 
                 {tab === 'design' && selected ? (
-                  <div className="wf-design">
-                    <section className="card wf-canvas">
-                      {issues.length ? (
-                        <div className="wf-problems" role="alert">
-                          <strong>Fix before saving</strong>
-                          {[...new Set(issues.map((p) => p.text))].map((t) => (
-                            <div key={t}>• {t}</div>
-                          ))}
-                        </div>
-                      ) : null}
-                      <FlowCanvas nodes={nodes} selectedId={selected.id} issues={issues} onSelect={select} onInsert={insertAfter} />
-                    </section>
-                    <NodeInspector
-                      key={selected.id}
-                      node={selected}
-                      index={selectedIndex}
-                      nodes={nodes}
-                      onChange={(patch) => updateNode(selected.id, patch)}
-                      onMove={(dir) => moveNode(selected.id, dir)}
-                      onDelete={() => removeNode(selected.id)}
-                    />
-                  </div>
+                  <>
+                    <RunStats runs={runs} />
+                    <div className="wf-design">
+                      <section className="card wf-canvas">
+                        {issues.length ? (
+                          <div className="wf-problems" role="alert">
+                            <strong>Fix before saving</strong>
+                            {[...new Set(issues.map((p) => p.text))].map((t) => (
+                              <div key={t}>• {t}</div>
+                            ))}
+                          </div>
+                        ) : null}
+                        <FlowCanvas nodes={nodes} selectedId={selected.id} issues={issues} onSelect={select} onInsert={insertAfter} />
+                      </section>
+                      <NodeInspector
+                        key={selected.id}
+                        node={selected}
+                        index={selectedIndex}
+                        nodes={nodes}
+                        onChange={(patch) => updateNode(selected.id, patch)}
+                        onMove={(dir) => moveNode(selected.id, dir)}
+                        onDelete={() => removeNode(selected.id)}
+                      />
+                    </div>
+                    <RunsPanel runs={runs} onTest={() => setTesting(true)} limit={5} onMore={() => setTab('runs')} />
+                  </>
                 ) : null}
                 {tab === 'runs' ? <RunsPanel runs={runs} onTest={() => setTesting(true)} /> : null}
                 {tab === 'trigger' ? <TriggerPanel workflow={wf} onRotated={refresh} /> : null}

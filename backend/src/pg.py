@@ -19,6 +19,7 @@ from psycopg import errors as pgerrors
 from psycopg.adapt import Loader
 
 IntegrityError = pgerrors.IntegrityError
+on_commit = None          # set by the response cache: called after every committed write, from any thread
 LOCK_KEY = 7420001        # serialises writers that need SQLite's `BEGIN IMMEDIATE` guarantee (the audit chain, stock moves)
 
 
@@ -269,6 +270,8 @@ class PgConnection:
         if self._tx:
             self._raw.execute("COMMIT")
             self._tx = False
+            if on_commit is not None:
+                on_commit()        # saved data changed: cached answers are out of date, wherever the write came from
 
     def rollback(self):
         if self._tx:

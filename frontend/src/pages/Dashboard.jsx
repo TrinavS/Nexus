@@ -2,9 +2,10 @@ import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Icon from '../icons/Icon'
 import Badge from '../components/ui/Badge'
-import Metric from '../components/ui/Metric'
 import DemoBanner from '../components/ui/DemoBanner'
 import CommandBox from '../components/ui/CommandBox'
+import TrajectoryChart from '../components/analytics/TrajectoryChart'
+import { Avatar, Bar, Delta, Empty, Ring, Sparkline } from '../components/ui/viz'
 import { useDrawer } from '../context/drawer'
 import { useApi } from '../hooks/useApi'
 import { useMe } from '../hooks/useMe'
@@ -17,48 +18,100 @@ const suggestions = [
   { command: 'Summarize pending approvals', label: 'Summarize pending approvals' },
 ]
 
+const money = (v) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(v) || 0)
+const compact = (v) => {
+  const n = Number(v) || 0
+  if (Math.abs(n) >= 1e7) return '₹' + +(n / 1e7).toFixed(1) + 'Cr'
+  if (Math.abs(n) >= 1e5) return '₹' + +(n / 1e5).toFixed(1) + 'L'
+  if (Math.abs(n) >= 1e3) return '₹' + +(n / 1e3).toFixed(1) + 'k'
+  return '₹' + Math.round(n)
+}
+const series = (s) => (s || []).map((p) => p.value)
+
 function greeting() {
   const h = new Date().getHours()
   return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'
 }
 
-const steps = [
-  ['1', 'Give Nexus a task', 'Type it above in plain words. Nexus picks the right agent and plans the steps.', '/command', 'Open Command Center'],
-  ['2', 'Approve what’s sensitive', 'Emails, big refunds and large discounts pause for a manager before anything happens.', '/approvals', 'Open Approvals'],
-  ['3', 'See exactly what happened', 'Every step, decision and approver is recorded and can be exported.', '/activity', 'Open Activity Logs'],
-]
+// One headline number: label, value, how it moved, and a trend line. The whole tile links to the page behind it.
+function Kpi({ label, value, note, delta, goodWhenUp, spark, color, to, tone }) {
+  const navigate = useNavigate()
+  return (
+    <div
+      className={'kpi card' + (tone ? ' ' + tone : '')}
+      role="link"
+      tabIndex={0}
+      onClick={() => navigate(to)}
+      onKeyDown={(e) => e.key === 'Enter' && navigate(to)}
+    >
+      <div className="kpi-label">{label}</div>
+      <div className="kpi-main">
+        <div className="kpi-value">{value}</div>
+        <Sparkline values={spark} color={color} />
+      </div>
+      <div className="kpi-foot">
+        {delta !== undefined ? <Delta change={delta} goodWhenUp={goodWhenUp} /> : null}
+        <span>{note}</span>
+      </div>
+    </div>
+  )
+}
+
+const toneIcon = { good: 'check', warn: 'alert', bad: 'alert', info: 'bolt', neutral: 'spark' }
 
 export default function Dashboard() {
   const me = useMe()
   const navigate = useNavigate()
   const { openTask } = useDrawer()
   const { data: stats } = useApi('/api/dashboard/stats')
-  const { data: tasksData } = useApi('/api/tasks/?limit=5')
+  const { data: ov } = useApi('/api/analytics/overview?days=30', { until: () => false, intervalMs: 20000 })
+  const { data: tasksData } = useApi('/api/tasks/?limit=7')
   const { data: agentsData } = useApi('/api/agents')
-  const taskRows = tasksData?.tasks ?? []
-  const agents = agentsData?.agents ?? []
+  const { data: approvalData } = useApi('/api/approvals/?status=pending')
+  const { data: nba } = useApi('/api/nba/queue')
   const [command, setCommand] = useState('')
   const textareaRef = useRef(null)
-
   const startTask = useStartTask()
+
+  const taskRows = tasksData?.tasks ?? []
+  const agents = agentsData?.agents ?? []
+  const approvals = approvalData?.approvals ?? []
+  const followUps = nba?.leads ?? []
+  const insights = ov?.insights ?? []
+  const wf = ov?.workflows
+  const taskCounts = wf?.tasks
+  const finished = (taskCounts?.completed ?? 0) + (taskCounts?.failed ?? 0)
+  const successRate = finished ? Math.round((taskCounts.completed / finished) * 100) : null
+  const attentionCount = approvals.length + followUps.length + (ov?.inbox?.urgentOpen ?? 0)
 
   return (
     <>
-      <div className="welcome">
+      <div className="d-head">
         <div>
-          <div className="eyebrow">{new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).toUpperCase()}</div>
+          <div className="eyebrow">{new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }).toUpperCase()}</div>
           <h1>
             {greeting()}
-            {me.name ? ', ' + me.name.split(' ')[0] : ''}. What would you like to automate?
+            {me.name ? ', ' + me.name.split(' ')[0] : ''}
           </h1>
-          <p>Your workspace at a glance. Give Nexus a task and follow every step as it happens.</p>
+          <p>
+            {attentionCount
+              ? `${attentionCount} ${attentionCount === 1 ? 'thing needs' : 'things need'} you today. Everything else is on track.`
+              : 'Nothing needs you right now. Ask Nexus to take something off your plate.'}
+          </p>
+        </div>
+        <div className="head-actions">
+          <button className="btn" onClick={() => navigate('/approvals')}>
+            <Icon name="check" /> Approvals{approvals.length ? <span className="count-pill">{approvals.length}</span> : null}
+          </button>
+          <button className="btn primary" onClick={() => navigate('/command')}>
+            <Icon name="spark" /> Command Center
+          </button>
         </div>
       </div>
 
       <DemoBanner />
 
       <CommandBox value={command} onChange={setCommand} onStart={startTask} textareaRef={textareaRef} />
-
       <div className="chip-row">
         {suggestions.map((s) => (
           <button
@@ -74,127 +127,237 @@ export default function Dashboard() {
         ))}
       </div>
 
-      {stats && stats.totalTasks === 0 ? (
-        <section className="card" style={{ padding: 18, marginBottom: 14 }}>
-          <div className="section-heading">
-            <div>
-              <h2>How Nexus works</h2>
-              <p>Your workspace is empty. Here’s the whole loop, and every page below is part of it.</p>
-            </div>
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 14 }}>
-            {steps.map(([n, title, text, to, cta]) => (
-              <div key={n} style={{ display: 'flex', gap: 10 }}>
-                <span className="count-pill" style={{ flex: 'none', height: 20, minWidth: 20 }}>{n}</span>
-                <div>
-                  <div style={{ fontSize: 11, fontWeight: 650 }}>{title}</div>
-                  <div style={{ fontSize: 9, color: '#7b8392', lineHeight: 1.5, margin: '4px 0 6px' }}>{text}</div>
-                  <button className="link-btn" style={{ paddingLeft: 0 }} onClick={() => navigate(to)}>
-                    {cta} <Icon name="arrow" size={10} />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      ) : null}
-
-      <div className="metrics">
-        <Metric
-          label="Active Agents"
-          value={stats ? String(stats.activeAgents) : '—'}
-          note={stats ? `of ${stats.totalAgents} agents have work in progress` : ''}
-          icon="bot"
-          to="/agents"
+      <div className="kpis">
+        <Kpi
+          label="Tasks completed"
+          value={stats ? stats.tasksCompleted.toLocaleString() : '—'}
+          note={stats ? `${stats.openTasks} open now` : ''}
+          delta={wf?.runs?.change}
+          spark={series(wf?.completedSeries)}
+          color="#21966d"
+          to="/tasks"
         />
-        <Metric label="Tasks Completed" value={stats ? stats.tasksCompleted.toLocaleString() : '—'} note="this month" icon="check" to="/tasks" />
-        <Metric
-          label="Pending Approvals"
-          value={stats ? String(stats.pendingApprovals) : '—'}
-          note={stats?.pendingApprovals ? 'need your review' : 'nothing waiting'}
-          icon="shield"
-          to="/approvals"
+        <Kpi
+          label="Hours saved"
+          value={stats ? (stats.timeSavedMinutes / 60).toFixed(1) : '—'}
+          note={stats ? `est. ${stats.minutesPerTask} min per task` : ''}
+          delta={wf?.hoursSaved?.change}
+          spark={series(wf?.completedSeries)}
+          color="#7357ff"
+          to="/analytics"
         />
-        <Metric
-          label="Time Saved"
-          value={stats ? (stats.timeSavedMinutes >= 60 ? `${(stats.timeSavedMinutes / 60).toFixed(1)} hrs` : `${stats.timeSavedMinutes} min`) : '—'}
-          note={stats ? `estimate · ${stats.minutesPerTask} min per completed task` : ''}
-          icon="clock"
+        <Kpi
+          label="Open pipeline"
+          value={ov ? compact(ov.leads.pipelineValue) : '—'}
+          note={ov ? `${ov.leads.newLeads.value ?? 0} new leads` : ''}
+          delta={ov?.leads?.newLeads?.change}
+          spark={series(ov?.leads?.series)}
+          color="#4778d3"
+          to="/crm"
+        />
+        <Kpi
+          label="Order revenue"
+          value={ov ? compact(ov.orders.revenue.value) : '—'}
+          note={ov ? `${ov.orders.orders.value ?? 0} orders` : ''}
+          delta={ov?.orders?.revenue?.change}
+          spark={series(ov?.orders?.series)}
+          color="#d19a2a"
+          to="/orders"
+        />
+        <Kpi
+          label="Open conversations"
+          value={ov ? String(ov.inbox.openNow) : '—'}
+          note={ov ? (ov.inbox.urgentOpen ? `${ov.inbox.urgentOpen} urgent` : 'none urgent') : ''}
+          spark={series(ov?.inbox?.series)}
+          color="#c64b5d"
+          to="/inbox"
+          tone={ov?.inbox?.urgentOpen ? 'alert' : ''}
         />
       </div>
 
-      <div className="dashboard-grid">
-        <section className="card activity-card">
-          <div className="section-heading">
-            <div>
-              <h2>Recent task activity</h2>
-              <p>See what your agents have been working on</p>
-            </div>
-            <button className="link-btn" onClick={() => navigate('/tasks')}>
-              All tasks <Icon name="arrow" size={12} />
-            </button>
-          </div>
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>TASK</th>
-                  <th>AGENT</th>
-                  <th>STATUS</th>
-                  <th>STARTED</th>
-                </tr>
-              </thead>
-              <tbody>
-                {taskRows.length === 0 && (
-                  <tr>
-                    <td colSpan={4} style={{ textAlign: 'center', padding: 28, color: '#9097a5' }}>
-                      No tasks yet. Describe one in the box above, or pick a suggestion.
-                    </td>
-                  </tr>
-                )}
-                {taskRows.map((t) => (
-                  <tr key={t.id} onClick={() => openTask(t.id)}>
-                    <td className="task-name">{t.name}</td>
-                    <td>{t.agent}</td>
-                    <td>
-                      <Badge status={t.status} />
-                    </td>
-                    <td>{t.started}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-        <section className="card agents-card">
-          <div className="section-heading">
-            <div>
-              <h2>Your agents</h2>
-              <p>Who is working, and who is free</p>
-            </div>
-            <button className="link-btn" onClick={() => navigate('/agents')}>
-              View all
-            </button>
-          </div>
-          <div className="mini-agent-list">
-            {agents.slice(0, 3).map((a) => (
-              <div className="mini-agent" key={a.id}>
-                <span className={'agent-icon ' + a.color}>
-                  <Icon name={a.icon} />
-                </span>
-                <div>
-                  <div className="mini-agent-name">{a.name}</div>
-                  <div className="mini-agent-meta">
-                    {a.tasks.toLocaleString()} {a.tasks === 1 ? 'task' : 'tasks'} · {a.last}
-                  </div>
-                </div>
-                <span className="agent-state" style={{ color: a.status === 'Idle' ? '#9299a7' : '' }}>
-                  {a.status}
-                </span>
+      <div className="d-grid">
+        <div className="d-col">
+          <section className="card pad">
+            <div className="section-heading">
+              <div>
+                <h2>Revenue and pipeline</h2>
+                <p>What happened, and what the forecast expects next</p>
               </div>
-            ))}
-          </div>
-        </section>
+              <button className="link-btn" onClick={() => navigate('/analytics')}>
+                Business intelligence <Icon name="arrow" size={12} />
+              </button>
+            </div>
+            <TrajectoryChart />
+          </section>
+
+          <section className="card pad">
+            <div className="section-heading">
+              <div>
+                <h2>Recent activity</h2>
+                <p>What your agents have been working on</p>
+              </div>
+              <button className="link-btn" onClick={() => navigate('/tasks')}>
+                All tasks <Icon name="arrow" size={12} />
+              </button>
+            </div>
+            {taskRows.length === 0 ? (
+              <Empty title="No tasks yet">Describe one in the box above, or pick a suggestion. Nexus will show its plan before it does anything.</Empty>
+            ) : (
+              <ul className="feed">
+                {taskRows.map((t) => (
+                  <li key={t.id} onClick={() => openTask(t.id)}>
+                    <Avatar name={t.agent} />
+                    <div className="feed-main">
+                      <b>{t.name}</b>
+                      <small>
+                        {t.agent} · {t.started}
+                      </small>
+                    </div>
+                    <Badge status={t.status} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+
+        <div className="d-col">
+          <section className="card pad">
+            <div className="section-heading">
+              <div>
+                <h2>Needs your attention</h2>
+                <p>{attentionCount ? `${attentionCount} open` : 'All clear'}</p>
+              </div>
+            </div>
+            {attentionCount === 0 && insights.length === 0 ? (
+              <Empty title="You’re all caught up">Approvals, follow-ups and urgent messages will show up here.</Empty>
+            ) : (
+              <ul className="attention">
+                {approvals.slice(0, 3).map((a) => (
+                  <li key={a.id}>
+                    <span className="a-ico warn">
+                      <Icon name="shield" size={15} />
+                    </span>
+                    <div>
+                      <b dangerouslySetInnerHTML={{ __html: a.desc }} />
+                      <small>
+                        {a.agent} · {a.risk} risk · {a.requested}
+                      </small>
+                    </div>
+                    <button className="btn small" onClick={() => navigate('/approvals')}>
+                      Review
+                    </button>
+                  </li>
+                ))}
+                {followUps.slice(0, 3).map((l) => (
+                  <li key={'f' + l.contactId}>
+                    <span className="a-ico info">
+                      <Icon name="mail" size={15} />
+                    </span>
+                    <div>
+                      <b>Follow up with {l.name}</b>
+                      <small>{l.reason || l.stage}</small>
+                    </div>
+                    <button className="btn small" onClick={() => navigate('/crm')}>
+                      Open
+                    </button>
+                  </li>
+                ))}
+                {(ov?.inbox?.urgentOpen ?? 0) > 0 ? (
+                  <li>
+                    <span className="a-ico bad">
+                      <Icon name="chat" size={15} />
+                    </span>
+                    <div>
+                      <b>{ov.inbox.urgentOpen} urgent {ov.inbox.urgentOpen === 1 ? 'conversation' : 'conversations'}</b>
+                      <small>Waiting in the inbox</small>
+                    </div>
+                    <button className="btn small" onClick={() => navigate('/inbox')}>
+                      Reply
+                    </button>
+                  </li>
+                ) : null}
+                {insights.slice(0, 3).map((i, n) => (
+                  <li key={'i' + n}>
+                    <span className={'a-ico ' + (i.tone === 'good' ? 'good' : i.tone === 'bad' ? 'bad' : 'info')}>
+                      <Icon name={toneIcon[i.tone] || 'spark'} size={15} />
+                    </span>
+                    <div>
+                      <b>{i.text}</b>
+                      <small>Insight</small>
+                    </div>
+                    {i.link ? (
+                      <button className="btn small" onClick={() => navigate(i.link)}>
+                        View
+                      </button>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className="card pad">
+            <div className="section-heading">
+              <div>
+                <h2>Automation health</h2>
+                <p>Last 30 days</p>
+              </div>
+            </div>
+            <div className="health">
+              <Ring value={successRate} label="success" size={104} />
+              <dl>
+                <div>
+                  <dt>Completed</dt>
+                  <dd>{taskCounts ? taskCounts.completed : '—'}</dd>
+                </div>
+                <div>
+                  <dt>Awaiting approval</dt>
+                  <dd>{taskCounts ? taskCounts.awaiting : '—'}</dd>
+                </div>
+                <div>
+                  <dt>Failed</dt>
+                  <dd className={taskCounts?.failed ? 'bad' : ''}>{taskCounts ? taskCounts.failed : '—'}</dd>
+                </div>
+                <div>
+                  <dt>Revenue to date</dt>
+                  <dd>{ov ? money(ov.orders.revenue.value) : '—'}</dd>
+                </div>
+              </dl>
+            </div>
+          </section>
+
+          <section className="card pad">
+            <div className="section-heading">
+              <div>
+                <h2>Your agents</h2>
+                <p>Who is working, and how reliable they are</p>
+              </div>
+              <button className="link-btn" onClick={() => navigate('/agents')}>
+                View all
+              </button>
+            </div>
+            <ul className="agent-rows">
+              {agents.map((a) => (
+                <li key={a.id}>
+                  <span className={'agent-icon ' + a.color}>
+                    <Icon name={a.icon} />
+                  </span>
+                  <div className="ar-main">
+                    <div className="ar-top">
+                      <b>{a.name}</b>
+                      <span className={'ar-state' + (a.status === 'Idle' ? ' idle' : '')}>{a.status}</span>
+                    </div>
+                    <div className="ar-bar">
+                      <Bar value={a.successRate ?? 0} tone={a.successRate == null ? 'grey' : a.successRate >= 90 ? 'green' : a.successRate >= 60 ? 'amber' : 'red'} />
+                      <small>{a.successRate == null ? 'no runs yet' : `${Math.round(a.successRate)}% · ${a.tasks} ${a.tasks === 1 ? 'task' : 'tasks'}`}</small>
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
       </div>
     </>
   )
