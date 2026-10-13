@@ -274,12 +274,14 @@ def _renew(db, s):
 
 
 def process_due(db):
-    """Catch up on any renewals whose time has come (there is no scheduler, so this runs on demand)."""
+    """Catch up on any renewals whose time has come (there is no scheduler, so this runs on demand). Returns the up-to-date subscription row."""
+    s = None
     for _ in range(RENEWAL_LOOP_CAP):
         s = sub(db)
         if datetime.now() < _dt(s["period_end"]):
             break
         _renew(db, s)
+    return s
 
 
 def retry_failed_payments(db):
@@ -312,16 +314,16 @@ def set_payment_method(db, card_id):
 
 # --- limits & usage -------------------------------------------------------------------------
 
-def effective_plan(db):
-    s = sub(db)
+def effective_plan(db, s=None):
+    s = s if s is not None else sub(db)
     if s["status"] == "past_due" and s["past_due_since"] and datetime.now() - _dt(s["past_due_since"]) > timedelta(days=GRACE_DAYS):
         return "free"   # the grace period is over
     return s["plan"]
 
 
-def usage(db):
-    s = sub(db)
-    plan = effective_plan(db)
+def usage(db, s=None):
+    s = s if s is not None else sub(db)
+    plan = effective_plan(db, s)
     limits = PLANS[plan]["limits"]
     p = (s["period_start"],)
     tasks, runs, workflows, contacts, marketing, webinar_mail, workflow_mail, replies, webinars = scalars(db, [      # one round trip, not nine
@@ -364,8 +366,8 @@ _NOUN = {"tasks": ("task", "this billing period"), "workflows": ("workflow", "")
 
 def check_quota(db, kind):
     """Abort with 402 if adding one more `kind` would exceed the plan. Call before creating it."""
-    process_due(db)
-    u = usage(db)[kind]
+    s = process_due(db)       # one read of the subscription for the whole check: each read is a trip to the database
+    u = usage(db, s)[kind]
     if u["limit"] is not None and u["used"] >= u["limit"]:
         noun, when = _NOUN[kind]
         plan = PLANS[effective_plan(db)]["name"]

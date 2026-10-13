@@ -6,7 +6,7 @@ from flask import Blueprint, Response, abort, current_app, request
 from ..auth import user_name
 
 from .. import audit, billing, control, marketing, webinars
-from ..ai.agent import SAFE_RETRY_TOOLS, execute_plan, retry_task, start_task
+from ..ai.agent import SAFE_RETRY_TOOLS, begin_task, execute_plan, retry_task, start_task
 from ..db import get_db
 from ..ids import next_task_id
 from ..timefmt import clock_label, clock_seconds, day_label, now_iso
@@ -194,10 +194,13 @@ def create_task():
     )
     db.execute("INSERT INTO task_messages (task_id, role, content, created_at) VALUES (?,?,?,?)", (task_id, "user", text, now))
     db.commit()
-    audit.log(db, user_name(), "Nexus", "Task created", text[:80], "Success", text[:200], "send", task_id, "system")
 
-    start_task(current_app._get_current_object(), task_id)
-    return get_task(task_id), 201
+    begin_task(current_app._get_current_object(), task_id, user_name(), text)     # audit entry + planning continue in the background
+    # A brand-new task has no plan, steps or approvals yet, so answer with exactly that: no read-back, and none of get_task's dozen reads.
+    row = {"id": task_id, "name": text if len(text) <= 80 else text[:77] + "…", "agent": "Nexus Agent", "created_by": user_name(), "status": "In Progress",
+           "started_at": now, "updated_at": now, "total_steps": 0, "done_steps": 0}
+    return {**serialize_task(row), "request": text, "workflowId": None, "output": None, "retryAvailable": False, "plan": None, "rollbackOptions": [],
+            "messages": [{"role": "user", "content": text, "time": clock_label(now), "evidence": []}], "steps": []}, 201
 
 
 @tasks_bp.post("/<task_id>/retry")

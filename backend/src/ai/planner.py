@@ -48,6 +48,7 @@ class PlanError(Exception):
     pass
 
 
+_REMOVAL = re.compile(r"\b(remove|delete|erase|discard|archive|get rid of|drop)\b")
 _COMPLEX = re.compile(r"\b(and|then|also|after|invoice|campaign|webinar|follow[- ]?up|email them|send|refund|discount)\b", re.I)
 
 
@@ -313,6 +314,10 @@ def fallback_plan(text, history=""):
     if re.match(r"(hi|hello|hey|good (morning|afternoon|evening)|thanks|thank you)\b", t):
         return {"title": "Greeting", "agent": "Nexus Agent",
                 "steps": [step("Reply", "Say hello", "respond", message="Hello! I can follow up with leads, handle refunds and invoices, schedule meetings, find suppliers, check stock, or answer questions about company policy. What would you like to do?")]}
+    if _REMOVAL.search(t):     # no tool removes anything; guessing a different action here would be worse than saying so
+        return {"title": "Can't remove records", "agent": "Nexus Agent",
+                "steps": [step("Explain", "Removing is not something the agent does", "respond",
+                               message="I can't delete or remove records, so nothing was changed. To remove a CRM contact, open it in the CRM and use Delete contact on its Details & notes tab.")]}
     plan = _module_plan(text, t, invoice_id, amount, customer)
     if plan:
         return plan
@@ -345,7 +350,7 @@ def fallback_plan(text, history=""):
     if any(w in t for w in ("campaign", "newsletter", "drip", "nurture", "re-engage", "reengage", "promotion")):
         return {"title": "Marketing campaign draft", "agent": "Sales Agent",
                 "steps": [step("Draft the campaign", "Write the emails for a manager to review", "create_campaign_draft", query=text[:300])]}
-    if any(w in t for w in ("lead", "follow up", "follow-up", "email")):
+    if any(w in t for w in ("follow up", "follow-up", "followup", "reach out", "nurture", "email")):     # asking for outreach, not merely mentioning a lead
         return {"title": "Follow up with leads", "agent": "Sales Agent", "steps": [
             step("Checking CRM", "Search recent leads in the demo CRM", "search_leads"),
             step("Drafting follow-up emails", "Personalize each draft by company and stage", "draft_emails"),

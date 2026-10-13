@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import Icon from '../icons/Icon'
 import Badge from '../components/ui/Badge'
 import { Capabilities, RecentActions } from '../components/AgentPanels'
@@ -90,6 +90,8 @@ export default function CommandCenter() {
   const me = useMe()
   const [params] = useSearchParams()
   const taskId = params.get('task')
+  // Text just sent, shown at once while the task is being created and loaded.
+  const pending = useLocation().state?.pending || null
   const { data: task, error } = useApi(taskId ? '/api/tasks/' + taskId : null, { until: (t) => SETTLED.includes(t.status) })
   const [followUp, setFollowUp] = useState('')
   const [trace, setTrace] = useState(false)
@@ -105,7 +107,9 @@ export default function CommandCenter() {
       } catch (e) { toast(e.message) }
       return
     }
-    if (await startTask(followUp)) setFollowUp('')
+    const text = followUp
+    setFollowUp('')
+    if (!(await startTask(text))) setFollowUp(text)
   }
 
   async function retryFailedStep() {
@@ -155,15 +159,15 @@ export default function CommandCenter() {
                 <Icon name="spark" />
               </span>
               <div>
-                <h2>{task ? task.name : 'New conversation'}</h2>
-                <p>{task ? task.agent + ' · email and payments are simulated' : 'Describe a task to get started'}</p>
+                <h2>{task ? task.name : pending ? pending : 'New conversation'}</h2>
+                <p>{task ? task.agent + ' · email and payments are simulated' : pending ? 'Starting…' : 'Describe a task to get started'}</p>
               </div>
             </div>
             {task ? <Badge status={task.status} /> : null}
           </div>
           <div className="chat-body">
             {error ? <div style={{ color: '#b42318', fontSize: 11 }}>Couldn’t load this task: {error}</div> : null}
-            {!taskId ? (
+            {!taskId && !pending ? (
               <div className="starters">
                 <h3>What should we work on?</h3>
                 <p>Describe it in your own words. Nexus plans the steps, runs them across modules, and pauses for you when something needs approval.</p>
@@ -195,8 +199,16 @@ export default function CommandCenter() {
                 <><Rich text={m.content} /><EvidenceList items={m.evidence} /></>
               </Message>
             ))}
-            {taskId && !task && !error ? <div style={{ color: '#9097a5', fontSize: 11 }}>Loading…</div> : null}
-            {running ? <div style={{ color: '#9097a5', fontSize: 10, margin: '0 0 0 35px' }}>Nexus is working…</div> : null}
+            {pending && !task ? (
+              <>
+                <Message user time="now" initials={me.initials}>
+                  {pending}
+                </Message>
+                <div className="working"><i /><i /><i /> Nexus is getting started…</div>
+              </>
+            ) : null}
+            {taskId && !task && !error && !pending ? <div style={{ color: '#9097a5', fontSize: 11 }}>Loading…</div> : null}
+            {running ? <div className="working"><i /><i /><i /> Nexus is working…</div> : null}
           </div>
           <div className="chat-composer">
             <div className="composer-box">
@@ -299,8 +311,8 @@ export default function CommandCenter() {
             </>
           ) : (
             <>
-              <div style={{ color: '#9097a5', fontSize: 11, padding: '0 0 14px' }}>The plan and each step will appear here as soon as you start a task.</div>
-              <Capabilities />
+              <div style={{ color: '#9097a5', fontSize: 11, padding: '0 0 14px' }}>{pending ? 'Planning… the steps will appear here in a moment.' : 'The plan and each step will appear here as soon as you start a task.'}</div>
+              {pending ? null : <Capabilities />}
             </>
           )}
         </section>

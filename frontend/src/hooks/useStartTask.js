@@ -13,12 +13,14 @@ export function useStartTask() {
       toast('Add a task description to get started.')
       return false
     }
+    // Show the conversation straight away; creating the task takes a moment because the database is a network trip away.
+    navigate('/command', { state: { pending: value } })
     try {
       const task = await api('/api/tasks/', { method: 'POST', body: JSON.stringify({ text: value }) })
-      navigate('/command?task=' + task.id)
-      toast('Task started · Nexus is checking the plan.')
+      navigate('/command?task=' + task.id, { replace: true, state: { pending: value } })
       return true
     } catch (e) {
+      navigate('/command', { replace: true })
       toast('Couldn’t start the task: ' + e.message)
       return false
     }

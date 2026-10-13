@@ -28,6 +28,22 @@ def start_task(app, task_id):
     _spawn(app, task_id, "plan")
 
 
+def begin_task(app, task_id, actor, text):
+    """Record that the task was created, then plan it, all in the background, so the request that created it can answer at once
+    (each database query can cost a network round trip, and the person is waiting on that answer)."""
+    def go():
+        try:
+            db = connect(app.config["DATABASE_PATH"])
+            try:
+                audit.log(db, actor, "Nexus", "Task created", text[:80], "Success", text[:200], "send", task_id, "system")
+            finally:
+                db.close()
+        except Exception:
+            app.logger.exception("Could not record the creation of %s", task_id)
+        _run(app, task_id, "plan")
+    threading.Thread(target=go, daemon=True, name=f"task-{task_id}").start()
+
+
 def recover_orphans(app, started_at):
     """A restart (deploy, crash, dev reload) kills the background threads that were running tasks, which would leave them 'In Progress' forever.
     At startup, take every such task that nothing in this process has touched: one still being planned is planned again; one part-way
@@ -242,8 +258,10 @@ def install_plan(db, task_id, plan, source, ctx=None, intro=None):
         _say(db, task_id, intro)
     elif not _chat_only(plan):
         steps = "\n".join(f"{i}. {s['name']}" for i, s in enumerate(plan["steps"], 1))
+        guessed = str(source).startswith("rule-based fallback")      # the model didn't answer, so simple keyword rules read the request
+        warning = "\n\n**Heads up:** the AI model didn’t answer, so I read your request with simple rules. Check this plan matches what you asked before approving anything." if guessed else ""
         _say(db, task_id, f"I’ve assigned this to the **{agent}** and planned {n} "
-                          f"step{'s' if n != 1 else ''}:\n{steps}\nSensitive actions will pause for your approval.")
+                          f"step{'s' if n != 1 else ''}:\n{steps}\nSensitive actions will pause for your approval.{warning}")
     _audit(db, task_id, agent, agent, "Plan created", plan["title"], "Success", f"{n} step{'s' if n != 1 else ''} · planned by {source}", "spark")
     for note in plan.get("notes", []):
         _audit(db, task_id, "Policy", agent, "Plan adjusted", plan["title"], "Review", note, "shield")

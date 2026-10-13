@@ -339,3 +339,11 @@ body { background: var(--canvas); -webkit-font-smoothing: antialiased; }
 @media (min-width: 851px) {
   .chat-card { height: max(520px, calc(100vh / var(--z) - 210px)); }
 }
+
+/* "Nexus is working…" with three softly pulsing dots, so waiting never looks like nothing is happening. */
+.working { display: flex; align-items: center; gap: 5px; margin: 6px 0 0 38px; font-size: 12px; color: var(--muted); }
+.working i { width: 6px; height: 6px; border-radius: 50%; background: var(--violet); opacity: .25; animation: pulse 1.2s infinite ease-in-out; }
+.working i:nth-child(2) { animation-delay: .2s; }
+.working i:nth-child(3) { animation-delay: .4s; margin-right: 6px; }
+@keyframes pulse { 0%, 80%, 100% { opacity: .25; transform: scale(.85); } 40% { opacity: 1; transform: scale(1.1); } }
+@media (prefers-reduced-motion: reduce) { .working i { animation: none; opacity: .6; } }
