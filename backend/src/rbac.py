@@ -75,7 +75,7 @@ PUBLIC = [
 # Any signed-in person, whatever their role (including `pending`).
 SIGNED_IN = [("GET", r"/api/me/?"), ("GET", r"/api/auth/roles")]
 # Any active role with access at all.
-ANY_ROLE = [("GET", r"/api/ai/(status|capabilities)"), ("GET", r"/api/notifications/?"), ("POST", r"/api/notifications/.+")]
+ANY_ROLE = [("GET", r"/api/search/?"), ("GET", r"/api/ai/(status|capabilities)"), ("GET", r"/api/notifications/?"), ("POST", r"/api/notifications/.+")]
 
 # (methods, path regex, permission). First match wins, so specific rules come before general ones.
 R = ROUTES = []

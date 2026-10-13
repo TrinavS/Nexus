@@ -7,6 +7,7 @@ import { useToast } from '../../context/toast'
 import { useApi } from '../../hooks/useApi'
 import { useSettings } from '../../hooks/useSettings'
 import AccountMenu from './AccountMenu'
+import GlobalSearch from './GlobalSearch'
 
 function Bell({ pending, teamPending }) {
   const navigate = useNavigate()
@@ -102,25 +103,12 @@ function Bell({ pending, teamPending }) {
 
 export default function Topbar({ onMenu = () => {}, menuOpen = false }) {
   const { pathname } = useLocation()
-  const navigate = useNavigate()
   const toast = useToast()
   const workspace = useSettings()?.values.workspace_name ?? 'Workspace'
   const { data: stats } = useApi('/api/dashboard/stats', { until: () => false, intervalMs: 5000 })
   const pending = stats?.pendingApprovals ?? 0
   const teamPending = stats?.pendingTeamApprovals ?? 0
-  const searchRef = useRef(null)
   const current = pages.find((p) => (p.path === '/' ? pathname === '/' : pathname === p.path || pathname.startsWith(p.path + '/'))) || pages[0]
-
-  useEffect(() => {
-    const onKey = (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault()
-        searchRef.current?.focus()
-      }
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [])
 
   return (
     <header className="topbar">
@@ -133,23 +121,7 @@ export default function Topbar({ onMenu = () => {}, menuOpen = false }) {
         <strong>{current.label}</strong>
       </div>
       <div className="top-actions">
-        <label className="global-search">
-          <Icon name="search" size={15} />
-          <input
-            ref={searchRef}
-            id="global-search"
-            placeholder="Search tasks, agents, people…"
-            aria-label="Global search"
-            onKeyDown={(e) => {
-              const q = e.currentTarget.value.trim()
-              if (e.key === 'Enter' && q) {
-                navigate('/tasks?q=' + encodeURIComponent(q))
-                e.currentTarget.blur()
-              }
-            }}
-          />
-          <span style={{ fontSize: 8, color: '#a8adba' }}>⌘ K</span>
-        </label>
+        <GlobalSearch />
         <Bell pending={pending} teamPending={teamPending} />
         <button
           className="icon-btn"

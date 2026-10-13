@@ -18,7 +18,7 @@ _generation = 0      # bumped by every clear(); an answer computed before a writ
 # Seconds a GET answer may be reused. First match wins. Anything not listed is never cached.
 LIFETIMES = [
     (r"/api/me", 60), (r"/api/auth/(roles|demo-accounts)", 300), (r"/api/ai/(status|capabilities)", 60),
-    (r"/api/dashboard/stats", 45), (r"/api/notifications", 30), (r"/api/agents", 60), (r"/api/settings", 60),
+    (r"/api/dashboard/stats", 45), (r"/api/notifications", 30), (r"/api/search", 20), (r"/api/agents", 60), (r"/api/settings", 60),
     (r"/api/billing(/(plans|test-cards))?", 60), (r"/api/integrations", 60), (r"/api/knowledge", 60),
     (r"/api/analytics/(overview|trajectory)", 90), (r"/api/predictive/.*", 90),
     (r"/api/crm/(summary|stages|contacts)", 60), (r"/api/orders/state", 60), (r"/api/inventory/(summary|stock)", 60),
