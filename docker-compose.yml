@@ -1,0 +1,75 @@
+services:
+  backend:
+    build:
+      context: .
+      target: backend
+    restart: unless-stopped
+    init: true
+    env_file:
+      - .env
+    environment:
+      PORT: "6050"
+      DATABASE_PATH: /data/nexus.db
+      SECRET_KEY: ${SECRET_KEY:?Set a strong SECRET_KEY in .env}
+      PUBLIC_URL: ${PUBLIC_URL:?Set PUBLIC_URL to the production HTTPS URL}
+      CORS_ORIGINS: ${PUBLIC_URL:?Set PUBLIC_URL to the production HTTPS URL}
+      AUTH_REQUIRED: "1"
+      DEMO_LOGIN: "0"
+      SEED_DEMO_DATA: "0"
+      OLLAMA_WARMUP: "0"
+      STEP_DELAY: "0"
+      BILLING_SIMULATE: "0"
+      MARKETING_SIMULATE: "0"
+      MARKETING_SIMULATE_ENGAGEMENT: "0"
+      WEBINAR_SIMULATE: "0"
+      INBOX_SIMULATE: "0"
+      WORKFLOW_SIMULATE: "0"
+    volumes:
+      - nexus_data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:6050/api/health/', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    stop_grace_period: 45s
+
+  frontend:
+    build:
+      context: .
+      target: frontend
+      args:
+        VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:?Set VITE_SUPABASE_URL in .env}
+        VITE_SUPABASE_ANON_KEY: ${VITE_SUPABASE_ANON_KEY:?Set VITE_SUPABASE_ANON_KEY in .env}
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/healthz"]
+      interval: 30s
+      timeout: 3s
+      start_period: 10s
+      retries: 3
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      frontend:
+        condition: service_healthy
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST:?Set PUBLIC_HOST to the DNS name for this app}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  nexus_data:
+  caddy_data:
+  caddy_config:
