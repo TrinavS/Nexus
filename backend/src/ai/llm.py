@@ -2,10 +2,11 @@
 import threading
 import time
 
-from . import gemini, ollama
+from . import gemini, ollama, unorouter
 
 _cfg = {"provider": "ollama", "host": "http://localhost:11434", "model": "qwen2.5:7b",
-        "api_key": "", "timeout": 120, "fallbacks": [], "budget": 25, "used": None}
+        "api_key": "", "base_url": "https://api.unorouter.com/v1", "timeout": 120,
+        "fallbacks": [], "budget": 25, "used": None}
 _down = {"until": 0.0}           # when Gemini last failed every model, requests skip it for a short while instead of each waiting on it
 _lock = threading.Lock()
 PAUSE_AFTER_FAILURE = 30         # seconds
@@ -13,10 +14,14 @@ PAUSE_AFTER_FAILURE = 30         # seconds
 
 def configure(config):
     provider = str(config.get("AI_PROVIDER", "ollama")).strip().lower()
-    _cfg.update(provider=provider if provider in ("ollama", "gemini") else "ollama",
+    _cfg.update(provider=provider if provider in ("ollama", "gemini", "unorouter") else "ollama",
                 host=config.get("OLLAMA_HOST", "http://localhost:11434"),
-                model=config.get("GEMINI_MODEL", "gemini-3.8-flash") if provider == "gemini" else config.get("OLLAMA_MODEL", "qwen2.5:7b"),
-                api_key=config.get("GEMINI_API_KEY", ""), timeout=config.get("OLLAMA_TIMEOUT", 120),
+                model=(config.get("UNOROUTER_MODEL", "gemini-3.6-flash:free") if provider == "unorouter"
+                       else config.get("GEMINI_MODEL", "gemini-3.8-flash") if provider == "gemini"
+                       else config.get("OLLAMA_MODEL", "qwen2.5:7b")),
+                api_key=config.get("UNOROUTER_API_KEY", "") if provider == "unorouter" else config.get("GEMINI_API_KEY", ""),
+                base_url=config.get("UNOROUTER_BASE_URL", "https://api.unorouter.com/v1"),
+                timeout=config.get("OLLAMA_TIMEOUT", 120),
                 fallbacks=list(config.get("GEMINI_FALLBACK_MODELS") or []), budget=int(config.get("GEMINI_BUDGET", 25)), used=None)
 
 
@@ -25,6 +30,8 @@ def model_name():
 
 
 def status():
+    if _cfg["provider"] == "unorouter":
+        return unorouter.status(_cfg["base_url"], _cfg["api_key"], _cfg["model"])
     if _cfg["provider"] == "gemini":
         return gemini.status(_cfg["api_key"], _cfg["model"])
     result = ollama.status(_cfg["host"], _cfg["model"])
@@ -68,12 +75,20 @@ def _gemini(call):
 
 
 def chat_json(messages, schema):
+    if _cfg["provider"] == "unorouter":
+        result = unorouter.chat_json(_cfg["base_url"], _cfg["api_key"], _cfg["model"], messages, schema, _cfg["timeout"])
+        _cfg["used"] = _cfg["model"]
+        return result
     if _cfg["provider"] == "gemini":
         return _gemini(lambda model, timeout: gemini.chat_json(_cfg["api_key"], model, messages, schema, timeout))
     return ollama.chat_json(_cfg["host"], _cfg["model"], messages, schema, _cfg["timeout"])
 
 
 def chat_text(messages, num_predict=300):
+    if _cfg["provider"] == "unorouter":
+        result = unorouter.chat_text(_cfg["base_url"], _cfg["api_key"], _cfg["model"], messages, _cfg["timeout"], num_predict)
+        _cfg["used"] = _cfg["model"]
+        return result
     if _cfg["provider"] == "gemini":
         return _gemini(lambda model, timeout: gemini.chat_text(_cfg["api_key"], model, messages, timeout, num_predict))
     return ollama.chat_text(_cfg["host"], _cfg["model"], messages, _cfg["timeout"], num_predict)
