@@ -31,7 +31,7 @@ class Config:
     DATABASE_PATH = os.getenv("DATABASE_PATH", str(ROOT_DIR / "backend" / "data" / "nexus.db"))
     CORS_ORIGINS = [o.strip() for o in os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",") if o.strip()]
 
-    # Local LLM (used from step 3 onward)
+    # AI provider (Ollama local, Gemini API, or UnoRouter's OpenAI-compatible API)
     AI_PROVIDER = os.getenv("AI_PROVIDER", "ollama").strip().lower()
     OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
     OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:7b")
@@ -40,6 +40,10 @@ class Config:
     # Tried in order when the main model is overloaded (HTTP 503) or hangs; the whole AI call is capped at GEMINI_BUDGET seconds.
     GEMINI_FALLBACK_MODELS = [m.strip() for m in os.getenv("GEMINI_FALLBACK_MODELS", "gemini-3.5-flash,gemini-3.1-flash-lite").split(",") if m.strip()]
     GEMINI_BUDGET = int(os.getenv("GEMINI_BUDGET", "25"))
+    UNOROUTER_API_KEY = os.getenv("UNOROUTER_API_KEY", "").strip()
+    UNOROUTER_BASE_URL = os.getenv("UNOROUTER_BASE_URL", "https://api.unorouter.com/v1").strip().rstrip("/")
+    # Keep the :free suffix: the client rejects any UnoRouter model that could spend account balance.
+    UNOROUTER_MODEL = os.getenv("UNOROUTER_MODEL", "gemini-3.6-flash:free").strip()
 
     # Create demo tasks/approvals/audit events on first run (workspace config is always created)
     SEED_DEMO_DATA = os.getenv("SEED_DEMO_DATA", "0") == "1"
